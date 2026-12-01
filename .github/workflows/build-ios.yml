@@ -1,0 +1,173 @@
+# Brogue CE 1.15.1 中文版 (iOS) — 构建未签名 .ipa + 模拟器验证
+#
+# 说明：
+# - 公开仓库的 GitHub Actions 免费 macOS runner 即可跑。
+# - 工程用 Swift 4.2 语言模式，必须用 Xcode 16.x 编译（Xcode 26 是否还
+#   支持 Swift 4.2 未确认，所以这里显式 pin 到 runner 上已安装的最新 16.x）。
+# - 产物是未签名的 .ipa（CODE_SIGNING_ALLOWED=NO），装机方法见
+#   README-自签安装说明.txt（免费 Apple ID 自签，7 天有效）。
+# - 已知工程小毛病：project.pbxproj 里有一条残留的 `cJSON.o in Resources`
+#   引用，文件本身在磁盘上不存在，Xcode 会报 "Build input file cannot be
+#   found" 而失败。下面的 "Remove stale cJSON.o reference" 步骤会在构建前
+#   把这条引用删掉（只删这 3 行，幂等）。正确修法是直接改 pbxproj 删掉它。
+
+name: Build iOS (unsigned .ipa)
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build unsigned .ipa
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 16.x
+        run: |
+          echo "Available Xcode versions:"
+          ls -d /Applications/Xcode_*.app 2>/dev/null || true
+          XCODE16="$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$XCODE16" ]; then
+            echo "::error::No Xcode 16.x found on this runner; Swift 4.2 language mode requires Xcode 16."
+            exit 1
+          fi
+          echo "Using $XCODE16"
+          sudo xcode-select -s "$XCODE16"
+          xcodebuild -version
+
+      - name: Confirm project targets
+        run: |
+          xcodebuild -list -project ios/iBrogueCE_iPad.xcodeproj
+
+      - name: Remove stale cJSON.o reference (pre-existing upstream quirk)
+        run: |
+          python3 - <<'EOF'
+          import re
+          p = 'ios/iBrogueCE_iPad.xcodeproj/project.pbxproj'
+          s = open(p).read()
+          s2 = re.sub(r'^.*cJSON\.o.*$\n?', '', s, flags=re.M)
+          open(p, 'w').write(s2)
+          print('removed cJSON.o lines:', s != s2)
+          assert 'cJSON.o' not in s2, 'cJSON.o still referenced in project.pbxproj'
+          print('project.pbxproj is clean of cJSON.o')
+          EOF
+
+      - name: Build (Release, unsigned)
+        run: |
+          xcodebuild -project ios/iBrogueCE_iPad.xcodeproj \
+            -target iBrogueCE_iPad \
+            -sdk iphoneos \
+            -configuration Release \
+            CODE_SIGNING_ALLOWED=NO \
+            -derivedDataPath build/DerivedData
+
+      - name: Verify bundle contents
+        run: |
+          APP="build/DerivedData/Build/Products/Release-iphoneos/BrogueCE.app"
+          test -d "$APP"
+          echo "App bundle:"
+          ls -lh "$APP" | head -20
+          test -f "$APP/NotoSansCJKsc-subset.otf" || { echo "::error::CJK subset font missing from bundle"; exit 1; }
+          /usr/libexec/PlistBuddy -c "Print UIAppFonts" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist"
+
+      - name: Package unsigned .ipa
+        run: |
+          APP="build/DerivedData/Build/Products/Release-iphoneos/BrogueCE.app"
+          rm -rf Payload BrogueCE-1.15.1-zh-ios-unsigned.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          /usr/bin/zip -qr -y BrogueCE-1.15.1-zh-ios-unsigned.ipa Payload
+          ls -lh BrogueCE-1.15.1-zh-ios-unsigned.ipa
+          unzip -l BrogueCE-1.15.1-zh-ios-unsigned.ipa | head -30
+
+      - name: Upload .ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BrogueCE-1.15.1-zh-ios-unsigned
+          path: BrogueCE-1.15.1-zh-ios-unsigned.ipa
+          if-no-files-found: error
+
+  simulator:
+    name: Simulator smoke test (iPhone 16 Pro)
+    runs-on: macos-15
+    needs: build
+    timeout-minutes: 30
+    steps:
+      - name: Select Xcode 16.x
+        run: |
+          XCODE16="$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$XCODE16" ]; then
+            echo "::error::No Xcode 16.x found on this runner."
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE16"
+          xcodebuild -version
+
+      - name: Download .ipa artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: BrogueCE-1.15.1-zh-ios-unsigned
+
+      - name: Boot iPhone 16 Pro simulator
+        run: |
+          UDID="$(xcrun simctl list devices available --json | python3 -c "
+          import json, sys
+          d = json.load(sys.stdin)
+          devs = [x for v in d['devices'].values() for x in v
+                  if x['name'] == 'iPhone 16 Pro' and x['isAvailable']]
+          print(devs[0]['udid'] if devs else '')
+          ")"
+          if [ -z "$UDID" ]; then
+            echo "No pre-made iPhone 16 Pro simulator, creating one..."
+            RUNTIME="$(xcrun simctl list runtimes --json | python3 -c "
+            import json, sys
+            d = json.load(sys.stdin)
+            ios = [r for r in d['runtimes'] if r['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS-18')]
+            ios.sort(key=lambda r: r['version'])
+            print(ios[-1]['identifier'] if ios else '')
+            ")"
+            if [ -z "$RUNTIME" ]; then echo "::error::No iOS 18 runtime on this runner."; exit 1; fi
+            UDID="$(xcrun simctl create 'BrogueCI-iPhone16Pro' 'iPhone 16 Pro' "$RUNTIME")"
+          fi
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          echo "Simulator: $UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Install, launch and screenshot
+        run: |
+          set -x
+          unzip -o BrogueCE-1.15.1-zh-ios-unsigned.ipa -d ipa-unpack
+          APP="$(ls -d ipa-unpack/Payload/*.app)"
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl launch "$UDID" com.broguece.ios-zh
+          sleep 15
+          # 主菜单截图：证明 App 能启动、能渲染出中文菜单
+          xcrun simctl io "$UDID" screenshot screenshot-menu.png
+          # 确认进程还在（启动后闪退会在这里暴露）
+          xcrun simctl spawn "$UDID" launchctl list | grep -q com.broguece.ios-zh \
+            || { echo "::error::App is not running after launch (crashed?)"; exit 1; }
+          # 尝试进游戏：点屏幕中央（主菜单按钮区），best-effort。
+          # idb 装不上或点不中都不让整个 job 失败；第二张截图是什么就是什么。
+          if command -v idb >/dev/null 2>&1 || brew install idb-companion; then
+            idb connect "$UDID" || true
+            idb tap 437 201 || true
+            sleep 8
+          fi
+          xcrun simctl io "$UDID" screenshot screenshot-game.png || true
+          ls -lh screenshot-*.png
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-screenshots
+          path: screenshot-*.png
+          if-no-files-found: warn
