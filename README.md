@@ -63,6 +63,10 @@ xcodebuild -project ios/iBrogueCE_iPad.xcodeproj \
 - 免费自签的证书 7 天过期，到期后 App 打不开，重新签名安装即可（数据一般保留）。
 - `project.pbxproj` 里有一条残留的 `cJSON.o in Resources` 引用（文件本身不存在，上游遗留）。CI 和 `build-ios.sh` 会在构建前自动删掉这条引用；正确修法是直接改 pbxproj 删掉它。
 
+## 反馈问题
+
+如有 bug 或问题，欢迎在 [GitHub Issues](https://github.com/asac123/BrogueCE-1.15.1-zh-ios/issues) 提交，请附上：iPhone 型号、iOS 版本、复现步骤、截图（有的话）。翻译错漏、显示问题、闪退都可以报。也可以直接提交 Pull Request。
+
 ## 许可证
 
 AGPL-3.0（见 `LICENSE.txt`）。Brogue CE 本体与本中文版均以此许可证发布。
