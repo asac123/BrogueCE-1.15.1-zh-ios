@@ -62,35 +62,37 @@ fileprivate let cjkContinuationCode: UInt32 = 0xFFFFFFFE
 // subset as the Windows build, so glyphs match); PingFang SC is the
 // fallback if the bundled font ever fails to load.
 //
-// NOTE (2026-12-01, real-device bug): the first builds rendered every CJK
-// character as a solid block (tofu). v2 explicitly registered the bundled
-// font with CoreText, but the user still saw tofu, so merely resolving a
-// UIFont by name is not a sufficient check -- a font object can exist yet
-// still lack the glyph. v3 therefore VERIFIES the candidate font really
-// has a CJK glyph (CTFontGetGlyphsForCharacters on U+65B0) before trusting
-// it, and otherwise asks Core Text for the system Chinese font by language
-// (PingFang SC, guaranteed on iOS) instead of guessing its PostScript name.
-fileprivate let cjkFontName: String = {
-    func font(_ name: String) -> String? {
-        guard UIFont(name: name, size: 12) != nil else { return nil }
-        // Verify the font really maps a CJK code point to a glyph.
+// ROOT CAUSE (2026-12-01, found after v1/v2/v3 all showed identical tofu):
+// resolving a font by NAME is not enough. CTFont (Core Text) can find the
+// registered Noto font and confirm it has the glyph, yet UIFont(name:)
+// can still fail to resolve the same name at draw time, silently falling
+// back to San Francisco -- which has no CJK glyphs. The glyph then measures
+// as a near-zero rect, the scale factor explodes, and the character is drawn
+// huge, filling the whole cell as a solid block. So v4 resolves the font
+// ONCE, as a UIFont object via Core Text, and draws with that object --
+// never looking the name up again. The name is kept only for diagnostics.
+fileprivate let cjkFont: UIFont = {
+    func font(_ name: String) -> UIFont? {
+        // Resolve through Core Text (which sees the registered font) and
+        // verify it really maps a CJK code point to a glyph.
         let ctFont = CTFontCreateWithName(name as CFString, 12, nil)
         var ch: UniChar = 0x65B0 // U+65B0 NEW
         var glyph: CGGlyph = 0
         guard CTFontGetGlyphsForCharacters(ctFont, &ch, &glyph, 1) else { return nil }
-        return name
+        return ctFont as UIFont
     }
     // 1. Bundled Noto subset (explicitly register first; UIAppFonts alone
     //    proved unreliable for this subset OTF).
     if let url = Bundle.main.url(forResource: "NotoSansCJKsc-subset", withExtension: "otf") {
         CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
     }
-    if let name = font("NotoSansCJKjp-Regular") { return name }
-    // 2. PingFang SC (system Chinese font) by name, then any system font
-    //    as a last resort.
-    if let name = font("PingFangSC-Regular") { return name }
-    return UIFont.systemFont(ofSize: 12).fontName
+    if let f = font("NotoSansCJKjp-Regular") { return f }
+    // 2. PingFang SC (system Chinese font), then any system font as a last
+    //    resort (CJK will be tofu, but Latin still works).
+    if let f = font("PingFangSC-Regular") { return f }
+    return UIFont.systemFont(ofSize: 12)
 }()
+fileprivate let cjkFontName: String = cjkFont.fontName
 
 // To see Swift classes from ObjC they MUST be prefaced with @objc and be public/open
 @objc public class RogueScene: SKScene {
@@ -231,6 +233,19 @@ fileprivate extension RogueScene {
                     return "Brogue"
                 }
             }
+
+            // The actual font object to draw with. For CJK this is the
+            // pre-resolved cjkFont object -- never re-looked-up by name
+            // (see the root-cause note above). For everything else it is
+            // the Brogue font looked up by name, as before.
+            var font: UIFont {
+                switch self {
+                case .cjk:
+                    return cjkFont
+                default:
+                    return UIFont(name: "Brogue", size: 130) ?? UIFont.systemFont(ofSize: 130)
+                }
+            }
             
             var scaleFactor: CGFloat {
                 switch self {
@@ -306,7 +321,14 @@ fileprivate extension RogueScene {
         let glyphType = GlyphType(glyph: glyph, isCjk: isCjk)
         // Find ideal size for text
         let fontSize: CGFloat = 130 // Base size, we'll calculate from here
-        let calcFont = UIFont(name: glyphType.fontName, size: fontSize) ?? UIFont.systemFont(ofSize: fontSize)
+        // For CJK use the pre-resolved font object (withFontOfSize keeps
+        // the same font); for the rest, look the Brogue font up by name.
+        let calcFont: UIFont = {
+            if glyphType == .cjk {
+                return cjkFont.withSize(fontSize)
+            }
+            return UIFont(name: glyphType.fontName, size: fontSize) ?? UIFont.systemFont(ofSize: fontSize)
+        }()
         
         var surface: UIImage {
             // Calculate font scale factor
@@ -322,15 +344,31 @@ fileprivate extension RogueScene {
                     // narrow Latin letters and would shrink (iPhone) or clip
                     // (tall cells) a square Han character. Fit the glyph to
                     // the double-wide surface instead.
-                    return rawScaleFactor * (glyphType.scaleFactor)
+                    //
+                    // Safety clamp (root-cause fix): if the measured bounds
+                    // are degenerate (near-zero -- a missing glyph), the raw
+                    // factor explodes and the character is drawn huge as a
+                    // solid block. Never let the CJK font exceed twice the
+                    // cell height; a degenerate measurement then falls back
+                    // to a sane size instead of a block.
+                    let maxScale = (size.height * 2.0) / fontSize
+                    let safeScale = rawScaleFactor.isFinite ? min(rawScaleFactor, maxScale) : maxScale
+                    return safeScale * (glyphType.scaleFactor)
                 }
                 let clampedScaleFactor = max(maxScaleFactor * 0.8, min(rawScaleFactor, maxScaleFactor * 1.2)) // Within 20% of original
 
                 return clampedScaleFactor * (glyphType.scaleFactor) // Shrink certain non-letters
             }
 
-            // Actual font that we're going to render
-            let font = UIFont(name: glyphType.fontName, size: fontSize * scaleFactor) ?? UIFont.systemFont(ofSize: fontSize * scaleFactor)
+            // Actual font that we're going to render. For CJK use the
+            // pre-resolved font object at the computed size (never a
+            // name lookup -- see the root-cause note above).
+            let font: UIFont = {
+                if glyphType == .cjk {
+                    return cjkFont.withSize(fontSize * scaleFactor)
+                }
+                return UIFont(name: glyphType.fontName, size: fontSize * scaleFactor) ?? UIFont.systemFont(ofSize: fontSize * scaleFactor)
+            }()
             let fontAttributes = [
                 convertFromNSAttributedStringKey(NSAttributedString.Key.font): font,
                 convertFromNSAttributedStringKey(NSAttributedString.Key.foregroundColor): SKColor.white // White so we can blend it
