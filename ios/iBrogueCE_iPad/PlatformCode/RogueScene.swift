@@ -20,6 +20,7 @@
 
 
 import SpriteKit
+import CoreText
 
 // copied from Platform.h and adapted to Swift style constants
 // for use in defining the GlyphType enum
@@ -60,7 +61,17 @@ fileprivate let cjkContinuationCode: UInt32 = 0xFFFFFFFE
 // CJK font: the Noto Sans CJK subset bundled with the app (same 1,846-char
 // subset as the Windows build, so glyphs match); PingFang SC is the
 // fallback if the bundled font ever fails to load.
+//
+// NOTE (2026-12-01, real-device bug): the first build rendered every CJK
+// character as a solid block (tofu). The font file was in the bundle and
+// listed in UIAppFonts, yet UIFont(name:) did not resolve it at runtime
+// (UIAppFonts registration can silently fail for a subset OTF). So we
+// explicitly register the bundled file with CoreText here, on first use,
+// before probing UIFont. Registering twice is harmless.
 fileprivate let cjkFontName: String = {
+    if let url = Bundle.main.url(forResource: "NotoSansCJKsc-subset", withExtension: "otf") {
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+    }
     if UIFont(name: "NotoSansCJKjp-Regular", size: 12) != nil {
         return "NotoSansCJKjp-Regular"
     }
