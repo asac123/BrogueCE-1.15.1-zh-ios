@@ -61,7 +61,7 @@ jobs:
       - name: Build (Release, unsigned)
         run: |
           xcodebuild -project ios/iBrogueCE_iPad.xcodeproj \
-            -target iBrogueCE_iPad \
+            -scheme iBrogueCE_iPad \
             -sdk iphoneos \
             -configuration Release \
             CODE_SIGNING_ALLOWED=NO \
