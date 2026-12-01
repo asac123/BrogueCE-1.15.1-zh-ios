@@ -67,10 +67,10 @@ class SKViewPort: SKView {
     // touchesBegan/Moved/Ended overrides are removed, so there is no
     // double delivery).
     private var gameController: BrogueViewController? {
-        var responder: UIResponder? = nextResponder
+        var responder: UIResponder? = next
         while let r = responder {
             if let vc = r as? BrogueViewController { return vc }
-            responder = r.nextResponder
+            responder = r.next
         }
         return nil
     }
