@@ -71,15 +71,13 @@ fileprivate let cjkContinuationCode: UInt32 = 0xFFFFFFFE
 // it, and otherwise asks Core Text for the system Chinese font by language
 // (PingFang SC, guaranteed on iOS) instead of guessing its PostScript name.
 fileprivate let cjkFontName: String = {
-    func font(_ name: String, hasCjkGlyph: Bool = true) -> String? {
-        guard let uiFont = UIFont(name: name, size: 12) else { return nil }
-        if !hasCjkGlyph { return name }
+    func font(_ name: String) -> String? {
+        guard UIFont(name: name, size: 12) != nil else { return nil }
         // Verify the font really maps a CJK code point to a glyph.
         let ctFont = CTFontCreateWithName(name as CFString, 12, nil)
         var ch: UniChar = 0x65B0 // U+65B0 NEW
         var glyph: CGGlyph = 0
         guard CTFontGetGlyphsForCharacters(ctFont, &ch, &glyph, 1) else { return nil }
-        _ = uiFont
         return name
     }
     // 1. Bundled Noto subset (explicitly register first; UIAppFonts alone
@@ -88,13 +86,8 @@ fileprivate let cjkFontName: String = {
         CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
     }
     if let name = font("NotoSansCJKjp-Regular") { return name }
-    // 2. System Chinese font, resolved by language (no hardcoded name).
-    let sysCjk = CTFontCreateUIFontForLanguage(.system, 12, "zh-Hans" as CFString)
-    if let psName = CTFontCopyPostScriptName(sysCjk) as String?,
-       UIFont(name: psName, size: 12) != nil {
-        return psName
-    }
-    // 3. PingFang SC by name, then any system font as a last resort.
+    // 2. PingFang SC (system Chinese font) by name, then any system font
+    //    as a last resort.
     if let name = font("PingFangSC-Regular") { return name }
     return UIFont.systemFont(ofSize: 12).fontName
 }()
