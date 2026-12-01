@@ -140,8 +140,20 @@ extension RogueScene {
             // Right half of a wide (CJK) character: no foreground glyph of
             // its own -- the left cell's texture spans both cells. Keep the
             // background (painted above) and the normal single-cell size.
+            //
+            // ROOT CAUSE (2026-12-01, found after v4 still showed tofu):
+            // an SKSpriteNode created with SKSpriteNode(color:size:) shows
+            // its solid `color` whenever `texture` is nil. setCell sets
+            // fgcolor first, so a continuation cell with glyph=nil was
+            // painting a SOLID fgcolor rectangle over the right half of
+            // every Chinese character -- the left half's texture was hidden
+            // behind it, so the whole character read as a block. The
+            // continuation foreground must be transparent (and hidden) so
+            // the left cell's double-wide texture shows through.
             cells[x][y].foreground.size = cellSize
             cells[x][y].glyph = nil
+            cells[x][y].fgcolor = .clear
+            cells[x][y].foreground.isHidden = true
             return
         }
 
@@ -153,6 +165,7 @@ extension RogueScene {
             if let scalar = UnicodeScalar(code - cjkCodeBase), code != cjkCodeBase {
                 let glyph = String(scalar)
                 cells[x][y].foreground.size = CGSize(width: cellSize.width * 2, height: cellSize.height)
+                cells[x][y].foreground.isHidden = false
                 cells[x][y].glyph = getCjkTexture(glyph: glyph)
                 return
             }
@@ -163,6 +176,7 @@ extension RogueScene {
         }
 
         cells[x][y].foreground.size = cellSize
+        cells[x][y].foreground.isHidden = false
         if let glyph = UnicodeScalar(code) {
             cells[x][y].glyph = getTexture(glyph: String(glyph))
         }
