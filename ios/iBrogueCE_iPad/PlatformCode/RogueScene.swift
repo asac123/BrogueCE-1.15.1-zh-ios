@@ -111,7 +111,7 @@ fileprivate let cjkFontName: String = cjkFont.fontName
         let char: NSString = "M" // Good letter to do the base calculations from
         let calcBounds: CGRect = char.boundingRect(with: CGSize(width: 0, height: 0),
                                                    options: [.usesDeviceMetrics, .usesFontLeading],
-                                                   attributes: convertToOptionalNSAttributedStringKeyDictionary([convertFromNSAttributedStringKey(NSAttributedString.Key.font): UIFont(name: "Brogue", size: 120)!]), context: nil)
+                                                   attributes: convertToOptionalNSAttributedStringKeyDictionary([convertFromNSAttributedStringKey(NSAttributedString.Key.font): UIFont(name: "Brogue", size: 120) ?? UIFont.systemFont(ofSize: 120)]), context: nil)
         return min(self.cellSize.width / calcBounds.width, self.cellSize.height / calcBounds.height)
     }()
     
@@ -133,6 +133,11 @@ fileprivate let cjkFontName: String = cjkFont.fontName
 
 extension RogueScene {
     public func setCell(x: Int, y: Int, code: UInt32, bgColor: CGColor, fgColor: CGColor) {
+        // Defensive (2026-12-01 crash on attacking a kobold): the C core can
+        // occasionally plot outside the grid (e.g. a combat effect); an
+        // out-of-range cells[][] access is a fatal Swift trap. Ignore such
+        // cells instead of crashing.
+        guard x >= 0, y >= 0, x < cells.count, y < cells[x].count else { return }
         cells[x][y].fgcolor = UIColor(cgColor: fgColor)
         cells[x][y].bgcolor = UIColor(cgColor: bgColor)
 
@@ -219,8 +224,9 @@ fileprivate extension RogueScene {
     }
 
     func addCjkTexture(glyph: String, key: String) -> SKTexture {
-        textureMap[key] = createTextureFromGlyph(glyph: glyph, size: CGSize(width: cellSize.width * 2, height: cellSize.height), isCjk: true)
-        return textureMap[key]!
+        let tex = createTextureFromGlyph(glyph: glyph, size: CGSize(width: cellSize.width * 2, height: cellSize.height), isCjk: true)
+        textureMap[key] = tex
+        return tex
     }
 
     func createTextureFromGlyph(glyph: String, size: CGSize, isCjk: Bool = false) -> SKTexture {
@@ -396,16 +402,28 @@ fileprivate extension RogueScene {
             glyph.draw(at: stringOrigin, withAttributes: convertToOptionalNSAttributedStringKeyDictionary(fontAttributes))
             let surface = UIGraphicsGetImageFromCurrentImageContext()
             UIGraphicsEndImageContext()
-            
-            return surface!
+
+            // Defensive (2026-12-01 crash on attacking a kobold):
+            // UIGraphicsGetImageFromCurrentImageContext can return nil
+            // (the game thread is not the main thread, and UIKit image
+            // contexts are main-thread only). Never force-unwrap it --
+            // fall back to a blank texture instead of crashing.
+            guard let surface = surface else {
+                UIGraphicsBeginImageContextWithOptions(size, false, 0)
+                let blank = UIGraphicsGetImageFromCurrentImageContext()
+                UIGraphicsEndImageContext()
+                return SKTexture(image: blank ?? UIImage())
+            }
+            return surface
         }
     
         return SKTexture(image: surface)
     }
     
     func addTexture(glyph: String) -> SKTexture {
-        textureMap[glyph] = createTextureFromGlyph(glyph: glyph, size: cellSize)
-        return textureMap[glyph]!
+        let tex = createTextureFromGlyph(glyph: glyph, size: cellSize)
+        textureMap[glyph] = tex
+        return tex
     }
 }
 
