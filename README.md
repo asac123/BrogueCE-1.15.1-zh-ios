@@ -22,7 +22,7 @@ Brogue 是一款回合制 Roguelike 地牢探险游戏：每局随机生成地�
 
 ## 安装
 
-1. 在本仓库的 **Actions** 页面找到最新一次成功的 `Build iOS (unsigned .ipa)` 运行，下载产物 `BrogueCE-1.15.1-zh-ios-unsigned`（`.ipa` 文件）。
+1. 在本仓库的 [Releases](https://github.com/asac123/BrogueCE-1.15.1-zh-ios/releases) 页面下载最新版的 `BrogueCE-1.15.1-zh-ios-unsigned.ipa`（未签名）。
 2. 按 [README-自签安装说明.txt](README-自签安装说明.txt) 自签安装（AltStore / SideStore / 爱思助手任选，免费 Apple ID 即可；或 $99/年开发者账号）。
 3. 装完第一次打开前，去“设置 → 通用 → VPN 与设备管理”里信任开发者证书。
 
