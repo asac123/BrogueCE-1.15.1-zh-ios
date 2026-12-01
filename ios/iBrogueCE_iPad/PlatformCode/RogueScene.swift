@@ -412,7 +412,7 @@ fileprivate extension RogueScene {
                 UIGraphicsBeginImageContextWithOptions(size, false, 0)
                 let blank = UIGraphicsGetImageFromCurrentImageContext()
                 UIGraphicsEndImageContext()
-                return SKTexture(image: blank ?? UIImage())
+                return blank ?? UIImage()
             }
             return surface
         }
