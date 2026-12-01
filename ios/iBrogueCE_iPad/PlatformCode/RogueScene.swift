@@ -62,22 +62,40 @@ fileprivate let cjkContinuationCode: UInt32 = 0xFFFFFFFE
 // subset as the Windows build, so glyphs match); PingFang SC is the
 // fallback if the bundled font ever fails to load.
 //
-// NOTE (2026-12-01, real-device bug): the first build rendered every CJK
-// character as a solid block (tofu). The font file was in the bundle and
-// listed in UIAppFonts, yet UIFont(name:) did not resolve it at runtime
-// (UIAppFonts registration can silently fail for a subset OTF). So we
-// explicitly register the bundled file with CoreText here, on first use,
-// before probing UIFont. Registering twice is harmless.
+// NOTE (2026-12-01, real-device bug): the first builds rendered every CJK
+// character as a solid block (tofu). v2 explicitly registered the bundled
+// font with CoreText, but the user still saw tofu, so merely resolving a
+// UIFont by name is not a sufficient check -- a font object can exist yet
+// still lack the glyph. v3 therefore VERIFIES the candidate font really
+// has a CJK glyph (CTFontGetGlyphsForCharacters on U+65B0) before trusting
+// it, and otherwise asks Core Text for the system Chinese font by language
+// (PingFang SC, guaranteed on iOS) instead of guessing its PostScript name.
 fileprivate let cjkFontName: String = {
+    func font(_ name: String, hasCjkGlyph: Bool = true) -> String? {
+        guard let uiFont = UIFont(name: name, size: 12) else { return nil }
+        if !hasCjkGlyph { return name }
+        // Verify the font really maps a CJK code point to a glyph.
+        let ctFont = CTFontCreateWithName(name as CFString, 12, nil)
+        var ch: UniChar = 0x65B0 // U+65B0 NEW
+        var glyph: CGGlyph = 0
+        guard CTFontGetGlyphsForCharacters(ctFont, &ch, &glyph, 1) else { return nil }
+        _ = uiFont
+        return name
+    }
+    // 1. Bundled Noto subset (explicitly register first; UIAppFonts alone
+    //    proved unreliable for this subset OTF).
     if let url = Bundle.main.url(forResource: "NotoSansCJKsc-subset", withExtension: "otf") {
         CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
     }
-    if UIFont(name: "NotoSansCJKjp-Regular", size: 12) != nil {
-        return "NotoSansCJKjp-Regular"
+    if let name = font("NotoSansCJKjp-Regular") { return name }
+    // 2. System Chinese font, resolved by language (no hardcoded name).
+    let sysCjk = CTFontCreateUIFontForLanguage(.system, 12, "zh-Hans" as CFString)
+    if let psName = CTFontCopyPostScriptName(sysCjk) as String?,
+       UIFont(name: psName, size: 12) != nil {
+        return psName
     }
-    if UIFont(name: "PingFangSC-Regular", size: 12) != nil {
-        return "PingFangSC-Regular"
-    }
+    // 3. PingFang SC by name, then any system font as a last resort.
+    if let name = font("PingFangSC-Regular") { return name }
     return UIFont.systemFont(ofSize: 12).fontName
 }()
 
