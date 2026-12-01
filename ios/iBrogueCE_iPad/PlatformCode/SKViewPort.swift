@@ -56,4 +56,42 @@ class SKViewPort: SKView {
         guard let scene = rogueScene else { return }
         scene.setCell(x: x, y: y, code: code, bgColor: bgColor, fgColor: fgColor)
     }
+
+    // Touch input lives here, in the hit-test view, NOT in the view
+    // controller's touchesBegan: SKView forwards touches to its scene and
+    // the scene swallows them, so relying on the responder chain to reach
+    // the view controller is fragile -- on iPhone taps never arrived and
+    // the game ignored the touch screen entirely. Forwarding explicitly
+    // from the hit-test view guarantees delivery. The controller's
+    // handleTouches* methods are the single entry point (its
+    // touchesBegan/Moved/Ended overrides are removed, so there is no
+    // double delivery).
+    private var gameController: BrogueViewController? {
+        var responder: UIResponder? = nextResponder
+        while let r = responder {
+            if let vc = r as? BrogueViewController { return vc }
+            responder = r.nextResponder
+        }
+        return nil
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesBegan(touches, with: event)
+        gameController?.handleTouchesBegan(touches, with: event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesMoved(touches, with: event)
+        gameController?.handleTouchesMoved(touches, with: event)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesEnded(touches, with: event)
+        gameController?.handleTouchesEnded(touches, with: event)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesCancelled(touches, with: event)
+        gameController?.handleTouchesEnded(touches, with: event)
+    }
 }
