@@ -260,9 +260,12 @@ extension BrogueViewController {
         addKeyEvent(event: kESCKey.ascii)
     }
     
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesBegan(touches, with: event)
-        
+    // Touch entry point. Called by SKViewPort (the hit-test view), NOT via
+    // the view controller's touchesBegan: SKView forwards touches to its
+    // scene and the scene swallows them, so the responder chain never
+    // delivered taps to this controller on iPhone. These are plain methods
+    // now (no override) to avoid double delivery.
+    func handleTouchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard dContainerView.hitTest(touches.first!.location(in: dContainerView), with: event) == nil else { return }
         
         for touch in touches {
@@ -282,9 +285,7 @@ extension BrogueViewController {
         }
     }
     
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesMoved(touches, with: event)
-        
+    func handleTouchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard dContainerView.hitTest(touches.first!.location(in: dContainerView), with: event) == nil else { return }
         
         if let touch = touches.first {
@@ -296,9 +297,7 @@ extension BrogueViewController {
         }
     }
     
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesEnded(touches, with: event)
-        
+    func handleTouchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard dContainerView.hitTest(touches.first!.location(in: dContainerView), with: event) == nil else { return }
         
         if let touch = touches.first {
