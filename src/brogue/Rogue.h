@@ -3009,7 +3009,7 @@ extern "C" {
     enum displayGlyph getItemCategoryGlyph(const enum itemCategory theCategory);
     enum itemCategory getHallucinatedItemCategory(void);
     void describedItemName(const item *theItem, char *description, int maxLength);
-    void describeHallucinatedItem(char *buf);
+    void describeHallucinatedItem(char *buf, size_t bufSize);
     short printItemInfo(const item *theItem, short y, boolean dim, boolean highlight);
     short printTerrainInfo(short x, short y, short py, const char *description, boolean dim, boolean highlight);
     void rectangularShading(short x, short y, short width, short height,
@@ -3101,7 +3101,7 @@ extern "C" {
     enum dungeonLayers layerWithFlag(short x, short y, unsigned long flag);
     const char *tileFlavor(short x, short y);
     const char *tileText(short x, short y);
-    void describedItemBasedOnParameters(short theCategory, short theKind, short theQuantity, short theItemOriginDepth, char *buf);
+    void describedItemBasedOnParameters(short theCategory, short theKind, short theQuantity, short theItemOriginDepth, char *buf, size_t bufSize);
     void describeLocation(char buf[DCOLS], short x, short y);
     void printLocationDescription(short x, short y);
     void useKeyAt(item *theItem, short x, short y);
@@ -3332,9 +3332,9 @@ extern "C" {
     char nextAvailableInventoryCharacter(void);
     void checkForDisenchantment(item *theItem);
     void updateFloorItems(void);
-    void itemKindName(const item *theItem, char *kindName);
-    void itemRunicName(const item *theItem, char *runicName);
-    void itemName(const item *theItem, char *root, boolean includeDetails, boolean includeArticle, const color *baseColor);
+    void itemKindName(const item *theItem, char *kindName, size_t kindNameSize);
+    void itemRunicName(const item *theItem, char *runicName, size_t runicNameSize);
+    void itemName(const item *theItem, char *root, size_t rootSize, boolean includeDetails, boolean includeArticle, const color *baseColor);
     int itemKindCount(enum itemCategory category, int magicPolarity);
     char displayInventory(unsigned short categoryMask,
                           unsigned long requiredFlags,

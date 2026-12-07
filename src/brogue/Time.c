@@ -323,7 +323,7 @@ void applyInstantTileEffectsToCreature(creature *monst) {
             for (layer = 0; layer < NUMBER_TERRAIN_LAYERS && !(tileCatalog[pmap[*x][*y].layers[layer]].flags & T_CAUSES_EXPLOSIVE_DAMAGE); layer++);
             message(tileCatalog[pmap[*x][*y].layers[layer]].flavorText, 0);
             if (rogue.armor && (rogue.armor->flags & ITEM_RUNIC) && rogue.armor->enchant2 == A_DAMPENING) {
-                itemName(rogue.armor, buf2, false, false, NULL);
+                itemName(rogue.armor, buf2, sizeof(buf2), false, false, NULL);
                 sprintf(buf, "你的%s脉动着，吸收了伤害。", buf2);
                 messageWithColor(buf, &goodMessageColor, 0);
                 autoIdentify(rogue.armor);
@@ -500,7 +500,7 @@ static void applyGradualTileEffectsToCreature(creature *monst, short ticks) {
                     }
                     theItem = dropItem(theItem);
                     if (theItem) {
-                        itemName(theItem, buf2, false, true, NULL);
+                        itemName(theItem, buf2, sizeof(buf2), false, true, NULL);
                         sprintf(buf, "%s%s被水流冲走了！",
                                 buf2,
                                 (theItem->quantity == 1 ? "" : ""));
@@ -865,7 +865,7 @@ static void forceEatFood(void) {
 void burnItem(item *theItem) {
     short x, y;
     char buf1[COLS * 3], buf2[COLS * 3];
-    itemName(theItem, buf1, false, true, NULL);
+    itemName(theItem, buf1, sizeof(buf1), false, true, NULL);
     sprintf(buf2, "%s%s烧起来了！",
             buf1,
             theItem->quantity == 1 ? "" : "");
@@ -1819,7 +1819,7 @@ static void processIncrementalAutoID() {
 
             theItem->charges--;
             if (theItem->charges <= 0) {
-                itemName(theItem, theItemName, false, false, NULL);
+                itemName(theItem, theItemName, sizeof(theItemName), false, false, NULL);
                 sprintf(buf, "你已足够熟悉你的%s，可以鉴定它了。", theItemName);
                 messageWithColor(buf, &itemMessageColor, 0);
 
@@ -1831,7 +1831,7 @@ static void processIncrementalAutoID() {
                 }
                 updateIdentifiableItems();
 
-                itemName(theItem, theItemName, true, true, NULL);
+                itemName(theItem, theItemName, sizeof(theItemName), true, true, NULL);
                 sprintf(buf, "%s%s.", (theItem->quantity > 1 ? "这些是" : "这是"), theItemName);
                 messageWithColor(buf, &itemMessageColor, 0);
             }
@@ -1884,7 +1884,7 @@ void rechargeItemsIncrementally(short multiplier) {
         } else if ((theItem->category & CHARM) && (theItem->charges > 0)) {
             theItem->charges = clamp(theItem->charges - multiplier, 0, charmRechargeDelay(theItem->kind, theItem->enchant1));
             if (theItem->charges == 0) {
-                itemName(theItem, theItemName, false, false, NULL);
+                itemName(theItem, theItemName, sizeof(theItemName), false, false, NULL);
                 sprintf(buf, "你的%s已充能完毕。", theItemName);
                 message(buf, 0);
             }
@@ -2575,7 +2575,7 @@ void playerTurnEnded() {
                         && monsterIsInClass(monst, rogue.weapon->vorpalEnemy)) {
 
                         rogue.weapon->flags |= ITEM_RUNIC_HINTED;
-                        itemName(rogue.weapon, buf2, false, false, NULL);
+                        itemName(rogue.weapon, buf2, sizeof(buf2), false, false, NULL);
                         sprintf(buf, "你%s上的符文闪着凶光。", buf2);
                         messageWithColor(buf, &itemMessageColor, REQUIRE_ACKNOWLEDGMENT);
                     }
@@ -2585,7 +2585,7 @@ void playerTurnEnded() {
                         && monsterIsInClass(monst, rogue.armor->vorpalEnemy)) {
 
                         rogue.armor->flags |= ITEM_RUNIC_HINTED;
-                        itemName(rogue.armor, buf2, false, false, NULL);
+                        itemName(rogue.armor, buf2, sizeof(buf2), false, false, NULL);
                         sprintf(buf, "你%s上的符文发出庇护之光。", buf2);
                         messageWithColor(buf, &itemMessageColor, REQUIRE_ACKNOWLEDGMENT);
                     }

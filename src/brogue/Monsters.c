@@ -4382,7 +4382,7 @@ static boolean staffOrWandEffectOnMonsterDescription(char *newText, const item *
         && tableForItemCategory(theItem->category)[theItem->kind].identified) {
 
         monsterName(monstName, monst, true);
-        itemName(theItem, theItemName, false, false, NULL);
+        itemName(theItem, theItemName, sizeof(theItemName), false, false, NULL);
 
         switch (boltEffectForItem(theItem)) {
             case BE_DAMAGE:
@@ -4572,7 +4572,7 @@ void monsterDetails(char buf[], const creature *monst) {
                && rogue.armor->enchant2 == A_IMMUNITY
                && monsterIsInClass(monst, rogue.armor->vorpalEnemy)) {
 
-        itemName(rogue.armor, theItemName, false, false, NULL);
+        itemName(rogue.armor, theItemName, sizeof(theItemName), false, false, NULL);
         sprintf(newText, "你的%s使你免疫%s。\n     ", theItemName, monstName);
     } else if (monst->info.damage.upperBound * monsterDamageAdjustmentAmount(monst) / FP_FACTOR == 0) {
         // The monster has no melee attack. If it casts bolts that deal direct
@@ -4675,7 +4675,7 @@ void monsterDetails(char buf[], const creature *monst) {
 
         i = strlen(buf);
         i = encodeMessageColor(buf, i, &goodMessageColor);
-        itemName(rogue.weapon, theItemName, false, false, NULL);
+        itemName(rogue.weapon, theItemName, sizeof(theItemName), false, false, NULL);
         sprintf(newText, "你的%s一击就能斩杀%s。", theItemName, monstName);
     } else if (monst->info.flags & (MONST_INVULNERABLE | MONST_IMMUNE_TO_WEAPONS)) {
         i = strlen(buf);
@@ -4807,7 +4807,7 @@ void monsterDetails(char buf[], const creature *monst) {
     if (monst->carriedItem) {
         i = strlen(buf);
         i = encodeMessageColor(buf, i, &itemMessageColor);
-        itemName(monst->carriedItem, theItemName, true, true, NULL);
+        itemName(monst->carriedItem, theItemName, sizeof(theItemName), true, true, NULL);
         sprintf(newText, "%s有%s。", capMonstName, theItemName);
         upperCase(newText);
         strcat(buf, "\n     ");

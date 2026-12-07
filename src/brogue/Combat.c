@@ -399,7 +399,7 @@ static void specialHit(creature *attacker, creature *defender, short damage) {
 
             rogue.armor->enchant1--;
             equipItem(rogue.armor, true, NULL);
-            itemName(rogue.armor, buf2, false, false, NULL);
+            itemName(rogue.armor, buf2, sizeof(buf2), false, false, NULL);
             sprintf(buf, "你的%s变弱了！", buf2);
             messageWithColor(buf, &itemMessageColor, 0);
             checkForDisenchantment(rogue.armor);
@@ -461,7 +461,7 @@ static void specialHit(creature *attacker, creature *defender, short damage) {
                     attacker->creatureMode = MODE_PERM_FLEEING;
                     attacker->creatureState = MONSTER_FLEEING;
                     monsterName(buf2, attacker, true);
-                    itemName(theItem, buf3, false, true, NULL);
+                    itemName(theItem, buf3, sizeof(buf3), false, true, NULL);
                     sprintf(buf, "%s偷走了%s！", buf2, buf3);
                     messageWithColor(buf, &badMessageColor, 0);
                     rogue.autoPlayingLevel = false;
@@ -634,7 +634,7 @@ void magicWeaponHit(creature *defender, item *theItem, boolean backstabbed) {
         }
         rogue.disturbed = true;
         monsterName(monstName, defender, true);
-        itemName(theItem, theItemName, false, false, NULL);
+        itemName(theItem, theItemName, sizeof(theItemName), false, false, NULL);
 
         switch (enchantType) {
             case W_SPEED:
@@ -818,7 +818,7 @@ void applyArmorRunicEffect(char returnString[DCOLS], creature *attacker, short *
     runicKnown = rogue.armor->flags & ITEM_RUNIC_IDENTIFIED;
     runicDiscovered = false;
 
-    itemName(rogue.armor, armorName, false, false, NULL);
+    itemName(rogue.armor, armorName, sizeof(armorName), false, false, NULL);
 
     monsterName(attackerName, attacker, true);
 
@@ -984,7 +984,7 @@ static void decrementWeaponAutoIDTimer() {
         rogue.weapon->flags |= ITEM_IDENTIFIED;
         updateIdentifiableItems();
         messageWithColor("你对武器已足够熟悉，辨认出了它。", &itemMessageColor, 0);
-        itemName(rogue.weapon, buf2, true, true, NULL);
+        itemName(rogue.weapon, buf2, sizeof(buf2), true, true, NULL);
         sprintf(buf, "%s%s.", (rogue.weapon->quantity > 1 ? "这些是" : "这是"), buf2);
         messageWithColor(buf, &itemMessageColor, 0);
     }
@@ -1240,7 +1240,7 @@ boolean attack(creature *attacker, creature *defender, boolean lungeAttack) {
                 rogue.weapon->quiverNumber = rand_range(1, 60000);
             }
             equipItem(rogue.weapon, true, NULL);
-            itemName(rogue.weapon, buf2, false, false, NULL);
+            itemName(rogue.weapon, buf2, sizeof(buf2), false, false, NULL);
             sprintf(buf, "你的%s变弱了！", buf2);
             messageWithColor(buf, &itemMessageColor, 0);
             checkForDisenchantment(rogue.weapon);

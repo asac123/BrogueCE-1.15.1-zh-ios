@@ -447,7 +447,7 @@ item *placeItemAt(item *theItem, pos dest) {
                 discover(dest.x, dest.y);
                 refreshDungeonCell(dest);
             }
-            itemName(theItem, theItemName, false, false, NULL);
+            itemName(theItem, theItemName, sizeof(theItemName), false, false, NULL);
             sprintf(buf, "%s脚下的压力板咔嗒一声！", theItemName);
             message(buf, REQUIRE_ACKNOWLEDGMENT);
         }
@@ -890,7 +890,7 @@ void pickUpItemAt(pos loc) {
 
         theItem = addItemToPack(theItem);
 
-        itemName(theItem, buf2, true, true, NULL); // include suffix, article
+        itemName(theItem, buf2, sizeof(buf2), true, true, NULL); // include suffix, article
 
         sprintf(buf, "你现在拥有 %s（%c）。", buf2, theItem->inventoryLetter);
         messageWithColor(buf, &itemMessageColor, 0);
@@ -918,7 +918,7 @@ void pickUpItemAt(pos loc) {
         }
     } else {
         theItem->flags |= ITEM_PLAYER_AVOIDS; // explore shouldn't try to pick it up more than once.
-        itemName(theItem, buf2, false, true, NULL); // include article
+        itemName(theItem, buf2, sizeof(buf2), false, true, NULL); // include article
         sprintf(buf, "你的背包太满，装不下 %s。", buf2);
         messageWithColor(buf, &badMessageColor, 0);
     }
@@ -1061,7 +1061,7 @@ void checkForDisenchantment(item *theItem) {
 
         if (theItem->flags & ITEM_IDENTIFIED) {
             identify(theItem);
-            itemName(theItem, buf2, false, false, NULL);
+            itemName(theItem, buf2, sizeof(buf2), false, false, NULL);
             sprintf(buf, "%s上的符文褪去了。", buf2);
             messageWithColor(buf, &itemMessageColor, 0);
         }
@@ -1091,7 +1091,7 @@ static void swapItemToEnchantLevel(item *theItem, short newEnchant, boolean ench
         || (theItem->category & CHARM) && newEnchant < 1
         || (theItem->category & WAND) && newEnchant < 0) {
 
-        itemName(theItem, buf1, false, true, NULL);
+        itemName(theItem, buf1, sizeof(buf1), false, true, NULL);
         sprintf(buf2, "%s因不堪重负而碎裂%s！",
                 buf1,
                 theItem->quantity == 1 ? "" : "");
@@ -1206,7 +1206,7 @@ void updateFloorItems() {
         }
         if (cellHasTerrainFlag((pos){ x, y }, T_AUTO_DESCENT)) {
             if (playerCanSeeOrSense(x, y)) {
-                itemName(theItem, buf, false, false, NULL);
+                itemName(theItem, buf, sizeof(buf), false, false, NULL);
                 sprintf(buf2, "%s坠入视野之外%s！", buf, (theItem->quantity > 1 ? "" : ""));
                 messageWithColor(buf2, &itemMessageColor, 0);
             }
@@ -1295,14 +1295,14 @@ static boolean inscribeItem(item *theItem) {
 
     strcpy(oldInscription, theItem->inscription);
     theItem->inscription[0] = '\0';
-    itemName(theItem, nameOfItem, true, true, NULL);
+    itemName(theItem, nameOfItem, sizeof(nameOfItem), true, true, NULL);
     strcpy(theItem->inscription, oldInscription);
 
     sprintf(buf, "刻铭：%s“", nameOfItem);
     if (getInputTextString(itemText, buf, min(29, DCOLS - strLenWithoutEscapes(buf) - 1), "", "\"", TEXT_INPUT_NORMAL, false)) {
         strcpy(theItem->inscription, itemText);
         confirmMessages();
-        itemName(theItem, nameOfItem, true, true, NULL);
+        itemName(theItem, nameOfItem, sizeof(nameOfItem), true, true, NULL);
         sprintf(buf, "%s%s.", (theItem->quantity > 1 ? "它们是" : "它是"), nameOfItem);
         messageWithColor(buf, &itemMessageColor, 0);
         return true;
@@ -1414,7 +1414,7 @@ void call(item *theItem) {
                 tableForItemCategory(theItem->category)[theItem->kind].called = false;
             }
             confirmMessages();
-            itemName(theItem, buf, false, true, NULL);
+            itemName(theItem, buf, sizeof(buf), false, true, NULL);
             messageWithColor(buf, &itemMessageColor, 0);
         }
     } else {
@@ -1428,8 +1428,82 @@ void call(item *theItem) {
 // If baseColor is provided, then the suffix will be in gray, flavor portions of the item name (e.g. a "pink" potion,
 //  a "sandalwood" staff, a "ruby" ring) will be in dark purple, and the Amulet of Yendor and lumenstones will be in yellow.
 //  BaseColor itself will be the color that the name reverts to outside of these colored portions.
-void itemName(const item *theItem, char *root, boolean includeDetails, boolean includeArticle, const color *baseColor) {
-    char buf[DCOLS * 5], pluralization[10], article[10] = "", runicName[30],
+// Bounded string helpers for item naming. Callers pass buffers as small as
+// 79 bytes (DCOLS), while a Chinese item name + runic suffix + player
+// inscription can exceed 200 bytes, so every write into the caller's buffer
+// must be capped at the size the caller reports. snprintf() always
+// NUL-terminates (when size > 0), so the result is always a valid string.
+static void copyStringBounded(char *dst, size_t dstSize, const char *src) {
+    if (dstSize == 0) {
+        return;
+    }
+    snprintf(dst, dstSize, "%s", src);
+}
+
+static void appendStringBounded(char *dst, size_t dstSize, const char *src) {
+    size_t len;
+    if (dstSize == 0) {
+        return;
+    }
+    len = strnlen(dst, dstSize);
+    if (len >= dstSize) {
+        return;
+    }
+    snprintf(dst + len, dstSize - len, "%s", src);
+}
+
+// Drop a trailing partial UTF-8 character or partial color escape left by
+// truncation, so the UI never shows half a Chinese character or a dangling
+// escape. (Truncation only happens when the caller's buffer is smaller
+// than the full name.)
+static void trimTruncatedTail(char *s) {
+    size_t len = strlen(s);
+    size_t i, cont = 0, j;
+    unsigned char lead;
+    size_t need;
+
+    if (len == 0) {
+        return;
+    }
+    // 1. Trailing partial UTF-8 character, if any.
+    i = len;
+    while (i > 0 && (((unsigned char) s[i - 1] & 0xC0) == 0x80)) {
+        i--;
+        cont++;
+    }
+    if (i == 0) {
+        s[0] = '\0';
+        return;
+    }
+    lead = (unsigned char) s[i - 1];
+    if ((lead & 0x80) == 0x00) {
+        need = 1;
+    } else if ((lead & 0xE0) == 0xC0) {
+        need = 2;
+    } else if ((lead & 0xF0) == 0xE0) {
+        need = 3;
+    } else if ((lead & 0xF8) == 0xF0) {
+        need = 4;
+    } else {
+        need = 0; // invalid lead byte
+    }
+    if (need == 0 || cont + 1 < need) {
+        s[i - 1] = '\0';
+        len = i - 1;
+    }
+    // 2. Trailing partial color escape (COLOR_ESCAPE + 3 bytes). A 0x19 byte
+    // can never occur inside a UTF-8 multibyte character, so scanning the
+    // last 3 bytes for it is safe; a complete escape (4 bytes) is untouched.
+    for (j = (len > 3 ? len - 3 : 0); j < len; j++) {
+        if (s[j] == COLOR_ESCAPE) {
+            s[j] = '\0';
+            break;
+        }
+    }
+}
+
+void itemName(const item *theItem, char *root, size_t rootSize, boolean includeDetails, boolean includeArticle, const color *baseColor) {
+    char buf[DCOLS * 5], pluralization[10], article[10] = "", runicName[64],
     grayEscapeSequence[5], purpleEscapeSequence[5], yellowEscapeSequence[5], baseEscapeSequence[5];
     color tempColor;
 
@@ -1458,85 +1532,85 @@ void itemName(const item *theItem, char *root, boolean includeDetails, boolean i
     switch (theItem -> category) {
         case FOOD:
             if (theItem -> kind == FRUIT) {
-                sprintf(root, "芒果%s", pluralization);
+                snprintf(root, rootSize, "芒果%s", pluralization);
             } else {
                 if (theItem->quantity == 1) {
-                    sprintf(article, "一些");
-                    sprintf(root, "食物 (food)");
+                    snprintf(article, sizeof(article), "一些");
+                    snprintf(root, rootSize, "食物 (food)");
                 } else {
-                    sprintf(root, "干粮%s", pluralization);
+                    snprintf(root, rootSize, "干粮%s", pluralization);
                 }
             }
             break;
         case WEAPON:
-            sprintf(root, "%s%s", weaponTable[theItem->kind].name, pluralization);
+            snprintf(root, rootSize, "%s%s", weaponTable[theItem->kind].name, pluralization);
             if (includeDetails) {
                 if ((theItem->flags & ITEM_IDENTIFIED) || rogue.playbackOmniscience) {
-                    sprintf(buf, "%s%i %s", (theItem->enchant1 < 0 ? "" : "+"), theItem->enchant1, root);
-                    strcpy(root, buf);
+                    snprintf(buf, sizeof(buf), "%s%i %s", (theItem->enchant1 < 0 ? "" : "+"), theItem->enchant1, root);
+                    copyStringBounded(root, rootSize, buf);
                 }
 
                 if (theItem->flags & ITEM_RUNIC) {
                     if ((theItem->flags & ITEM_RUNIC_IDENTIFIED) || rogue.playbackOmniscience) {
-                        itemRunicName(theItem, runicName);
-                        sprintf(buf, "%s的%s%s", root, runicName, grayEscapeSequence);
-                        strcpy(root, buf);
+                        itemRunicName(theItem, runicName, sizeof(runicName));
+                        snprintf(buf, sizeof(buf), "%s的%s%s", root, runicName, grayEscapeSequence);
+                        copyStringBounded(root, rootSize, buf);
                     } else if (theItem->flags & (ITEM_IDENTIFIED | ITEM_RUNIC_HINTED)) {
                         if (grayEscapeSequence[0]) {
-                            strcat(root, grayEscapeSequence);
+                            appendStringBounded(root, rootSize, grayEscapeSequence);
                         }
-                        strcat(root, "（未知符文）");
+                        appendStringBounded(root, rootSize, "（未知符文）");
                     }
                 }
-                sprintf(buf, "%s%s <%i>", root, grayEscapeSequence, theItem->strengthRequired);
-                strcpy(root, buf);
+                snprintf(buf, sizeof(buf), "%s%s <%i>", root, grayEscapeSequence, theItem->strengthRequired);
+                copyStringBounded(root, rootSize, buf);
             }
             break;
         case ARMOR:
-            sprintf(root, "%s", armorTable[theItem->kind].name);
+            snprintf(root, rootSize, "%s", armorTable[theItem->kind].name);
             if (includeDetails) {
 
                 if ((theItem->flags & ITEM_RUNIC)
                     && ((theItem->flags & ITEM_RUNIC_IDENTIFIED)
                         || rogue.playbackOmniscience)) {
-                    itemRunicName(theItem, runicName);
-                    sprintf(buf, "%s的%s%s", root, runicName, grayEscapeSequence);
-                    strcpy(root, buf);
+                    itemRunicName(theItem, runicName, sizeof(runicName));
+                    snprintf(buf, sizeof(buf), "%s的%s%s", root, runicName, grayEscapeSequence);
+                    copyStringBounded(root, rootSize, buf);
                     }
 
                 if ((theItem->flags & ITEM_IDENTIFIED) || rogue.playbackOmniscience) {
-                    sprintf(buf, "%s%i %s%s [%i]<%i>",
+                    snprintf(buf, sizeof(buf), "%s%i %s%s [%i]<%i>",
                             (theItem->enchant1 < 0 ? "" : "+"),
                             theItem->enchant1,
                             root,
                             grayEscapeSequence,
                             theItem->armor/10 + theItem->enchant1,
                             theItem->strengthRequired);
-                    strcpy(root, buf);
+                    copyStringBounded(root, rootSize, buf);
                 } else {
-                    sprintf(buf, "%s%s <%i>", root, grayEscapeSequence, theItem->strengthRequired);
-                    strcpy(root, buf);
+                    snprintf(buf, sizeof(buf), "%s%s <%i>", root, grayEscapeSequence, theItem->strengthRequired);
+                    copyStringBounded(root, rootSize, buf);
                 }
 
                 if ((theItem->flags & ITEM_RUNIC)
                     && (theItem->flags & (ITEM_IDENTIFIED | ITEM_RUNIC_HINTED))
                     && !(theItem->flags & ITEM_RUNIC_IDENTIFIED)
                     && !rogue.playbackOmniscience) {
-                    strcat(root, "（未知符文）");
+                    appendStringBounded(root, rootSize, "（未知符文）");
                 }
             }
             break;
         case SCROLL:
             if (scrollTable[theItem->kind].identified || rogue.playbackOmniscience) {
-                sprintf(root, "%s%s卷轴", pluralization, scrollTable[theItem->kind].name);
+                snprintf(root, rootSize, "%s%s卷轴", pluralization, scrollTable[theItem->kind].name);
             } else if (scrollTable[theItem->kind].called) {
-                sprintf(root, "%s卷轴名为%s%s%s",
+                snprintf(root, rootSize, "%s卷轴名为%s%s%s",
                         pluralization,
                         purpleEscapeSequence,
                         scrollTable[theItem->kind].callTitle,
                         baseEscapeSequence);
             } else {
-                sprintf(root, "%s卷轴题为%s“%s”%s",
+                snprintf(root, rootSize, "%s卷轴题为%s“%s”%s",
                         pluralization,
                         purpleEscapeSequence,
                         scrollTable[theItem->kind].flavor,
@@ -1545,15 +1619,15 @@ void itemName(const item *theItem, char *root, boolean includeDetails, boolean i
             break;
         case POTION:
             if (potionTable[theItem->kind].identified || rogue.playbackOmniscience) {
-                sprintf(root, "%s%s药水", pluralization, potionTable[theItem->kind].name);
+                snprintf(root, rootSize, "%s%s药水", pluralization, potionTable[theItem->kind].name);
             } else if (potionTable[theItem->kind].called) {
-                sprintf(root, "%s药水名为%s%s%s",
+                snprintf(root, rootSize, "%s药水名为%s%s%s",
                         pluralization,
                         purpleEscapeSequence,
                         potionTable[theItem->kind].callTitle,
                         baseEscapeSequence);
             } else {
-                sprintf(root, "%s%s%s药水%s",
+                snprintf(root, rootSize, "%s%s%s药水%s",
                         purpleEscapeSequence,
                         potionTable[theItem->kind].flavor,
                         baseEscapeSequence,
@@ -1562,17 +1636,17 @@ void itemName(const item *theItem, char *root, boolean includeDetails, boolean i
             break;
         case WAND:
             if (wandTable[theItem->kind].identified || rogue.playbackOmniscience) {
-                sprintf(root, "%s%s魔杖",
+                snprintf(root, rootSize, "%s%s魔杖",
                         pluralization,
                         wandTable[theItem->kind].name);
             } else if (wandTable[theItem->kind].called) {
-                sprintf(root, "%s魔杖名为%s%s%s",
+                snprintf(root, rootSize, "%s魔杖名为%s%s%s",
                         pluralization,
                         purpleEscapeSequence,
                         wandTable[theItem->kind].callTitle,
                         baseEscapeSequence);
             } else {
-                sprintf(root, "%s%s%s魔杖%s",
+                snprintf(root, rootSize, "%s%s%s魔杖%s",
                         purpleEscapeSequence,
                         wandTable[theItem->kind].flavor,
                         baseEscapeSequence,
@@ -1580,37 +1654,37 @@ void itemName(const item *theItem, char *root, boolean includeDetails, boolean i
             }
             if (includeDetails) {
                 if (theItem->flags & (ITEM_IDENTIFIED | ITEM_MAX_CHARGES_KNOWN) || rogue.playbackOmniscience) {
-                    sprintf(buf, "%s%s [%i]",
+                    snprintf(buf, sizeof(buf), "%s%s [%i]",
                             root,
                             grayEscapeSequence,
                             theItem->charges);
-                    strcpy(root, buf);
+                    copyStringBounded(root, rootSize, buf);
                 } else if (theItem->enchant2 > 2) {
-                    sprintf(buf, "%s%s（已用%i次）",
+                    snprintf(buf, sizeof(buf), "%s%s（已用%i次）",
                             root,
                             grayEscapeSequence,
                             theItem->enchant2);
-                    strcpy(root, buf);
+                    copyStringBounded(root, rootSize, buf);
                 } else if (theItem->enchant2) {
-                    sprintf(buf, "%s%s（已用%s）",
+                    snprintf(buf, sizeof(buf), "%s%s（已用%s）",
                             root,
                             grayEscapeSequence,
                             (theItem->enchant2 == 2 ? "两次" : "一次"));
-                    strcpy(root, buf);
+                    copyStringBounded(root, rootSize, buf);
                 }
             }
             break;
         case STAFF:
             if (staffTable[theItem->kind].identified || rogue.playbackOmniscience) {
-                sprintf(root, "%s%s法杖", pluralization, staffTable[theItem->kind].name);
+                snprintf(root, rootSize, "%s%s法杖", pluralization, staffTable[theItem->kind].name);
             } else if (staffTable[theItem->kind].called) {
-                sprintf(root, "%s法杖名为%s%s%s",
+                snprintf(root, rootSize, "%s法杖名为%s%s%s",
                         pluralization,
                         purpleEscapeSequence,
                         staffTable[theItem->kind].callTitle,
                         baseEscapeSequence);
             } else {
-                sprintf(root, "%s%s%s法杖%s",
+                snprintf(root, rootSize, "%s%s%s法杖%s",
                         purpleEscapeSequence,
                         staffTable[theItem->kind].flavor,
                         baseEscapeSequence,
@@ -1618,146 +1692,146 @@ void itemName(const item *theItem, char *root, boolean includeDetails, boolean i
             }
             if (includeDetails) {
                 if ((theItem->flags & ITEM_IDENTIFIED) || rogue.playbackOmniscience) {
-                    sprintf(buf, "%s%s [%i/%i]", root, grayEscapeSequence, theItem->charges, theItem->enchant1);
-                    strcpy(root, buf);
+                    snprintf(buf, sizeof(buf), "%s%s [%i/%i]", root, grayEscapeSequence, theItem->charges, theItem->enchant1);
+                    copyStringBounded(root, rootSize, buf);
                 } else if (theItem->flags & ITEM_MAX_CHARGES_KNOWN) {
-                    sprintf(buf, "%s%s [?/%i]", root, grayEscapeSequence, theItem->enchant1);
-                    strcpy(root, buf);
+                    snprintf(buf, sizeof(buf), "%s%s [?/%i]", root, grayEscapeSequence, theItem->enchant1);
+                    copyStringBounded(root, rootSize, buf);
                 }
             }
             break;
         case RING:
             if (ringTable[theItem->kind].identified || rogue.playbackOmniscience) {
-                sprintf(root, "%s%s戒指", pluralization, ringTable[theItem->kind].name);
+                snprintf(root, rootSize, "%s%s戒指", pluralization, ringTable[theItem->kind].name);
             } else if (ringTable[theItem->kind].called) {
-                sprintf(root, "%s戒指名为%s%s%s",
+                snprintf(root, rootSize, "%s戒指名为%s%s%s",
                         pluralization,
                         purpleEscapeSequence,
                         ringTable[theItem->kind].callTitle,
                         baseEscapeSequence);
             } else {
-                sprintf(root, "%s%s%s戒指%s",
+                snprintf(root, rootSize, "%s%s%s戒指%s",
                         purpleEscapeSequence,
                         ringTable[theItem->kind].flavor,
                         baseEscapeSequence,
                         pluralization);
             }
             if (includeDetails && ((theItem->flags & ITEM_IDENTIFIED) || rogue.playbackOmniscience)) {
-                sprintf(buf, "%s%i %s", (theItem->enchant1 < 0 ? "" : "+"), theItem->enchant1, root);
-                strcpy(root, buf);
+                snprintf(buf, sizeof(buf), "%s%i %s", (theItem->enchant1 < 0 ? "" : "+"), theItem->enchant1, root);
+                copyStringBounded(root, rootSize, buf);
             }
             break;
         case CHARM:
-            sprintf(root, "%s护符%s", charmTable[theItem->kind].name, pluralization);
+            snprintf(root, rootSize, "%s护符%s", charmTable[theItem->kind].name, pluralization);
 
             if (includeDetails) {
-                sprintf(buf, "%s%i %s", (theItem->enchant1 < 0 ? "" : "+"), theItem->enchant1, root);
-                strcpy(root, buf);
+                snprintf(buf, sizeof(buf), "%s%i %s", (theItem->enchant1 < 0 ? "" : "+"), theItem->enchant1, root);
+                copyStringBounded(root, rootSize, buf);
 
                 if (theItem->charges) {
-                    sprintf(buf, "%s %s(%i%%)",
+                    snprintf(buf, sizeof(buf), "%s %s(%i%%)",
                             root,
                             grayEscapeSequence,
                             (charmRechargeDelay(theItem->kind, theItem->enchant1) - theItem->charges) * 100 / charmRechargeDelay(theItem->kind, theItem->enchant1));
-                    strcpy(root, buf);
+                    copyStringBounded(root, rootSize, buf);
                 } else {
-                    strcat(root, grayEscapeSequence);
-                    strcat(root, "（就绪）");
+                    appendStringBounded(root, rootSize, grayEscapeSequence);
+                    appendStringBounded(root, rootSize, "（就绪）");
                 }
             }
             break;
         case GOLD:
-            sprintf(root, "金币%s", pluralization);
+            snprintf(root, rootSize, "金币%s", pluralization);
             break;
         case AMULET:
-            sprintf(root, "%s耶诺德护符%s%s", yellowEscapeSequence, pluralization, baseEscapeSequence);
+            snprintf(root, rootSize, "%s耶诺德护符%s%s", yellowEscapeSequence, pluralization, baseEscapeSequence);
             break;
         case GEM:
-            sprintf(root, "%s光石%s%s，来自第%i层", yellowEscapeSequence, pluralization, baseEscapeSequence, theItem->originDepth);
+            snprintf(root, rootSize, "%s光石%s%s，来自第%i层", yellowEscapeSequence, pluralization, baseEscapeSequence, theItem->originDepth);
             break;
         case KEY:
             if (includeDetails && theItem->originDepth > 0 && theItem->originDepth != rogue.depthLevel) {
-                sprintf(root, "%s%s%s，来自第%i层",
+                snprintf(root, rootSize, "%s%s%s，来自第%i层",
                         keyTable[theItem->kind].name,
                         pluralization,
                         grayEscapeSequence,
                         theItem->originDepth);
             } else {
-                sprintf(root,
-                        keyTable[theItem->kind].name,
-                        "%s%s",
-                        pluralization);
+                snprintf(root, rootSize, "%s%s",
+                         keyTable[theItem->kind].name,
+                         pluralization);
             }
             break;
         default:
-            sprintf(root, "未知物品%s", pluralization);
+            snprintf(root, rootSize, "未知物品%s", pluralization);
             break;
     }
 
     if (includeArticle) {
         // prepend number if quantity is over 1
         if (theItem->quantity > 1) {
-            sprintf(article, "%i ", theItem->quantity);
+            snprintf(article, sizeof(article), "%i ", theItem->quantity);
         } else if (theItem->category & AMULET) {
-            sprintf(article, "");
+            article[0] = '\0';
         } else if (!(theItem->category & ARMOR) && !(theItem->category & FOOD && theItem->kind == RATION)) {
             // otherwise prepend a/an if the item is not armor and not a ration of food;
             // armor gets no article, and "some food" was taken care of above.
-            sprintf(article, "", (isVowelish(root) ? "" : ""));
+            article[0] = '\0';
         }
     }
     // strcat(buf, suffixID);
     if (includeArticle) {
-        sprintf(buf, "%s%s", article, root);
-        strcpy(root, buf);
+        snprintf(buf, sizeof(buf), "%s%s", article, root);
+        copyStringBounded(root, rootSize, buf);
     }
 
     if (includeDetails && theItem->inscription[0]) {
-        sprintf(buf, "%s %s\"%s\"", root, grayEscapeSequence, theItem->inscription);
-        strcpy(root, buf);
+        snprintf(buf, sizeof(buf), "%s %s\"%s\"", root, grayEscapeSequence, theItem->inscription);
+        copyStringBounded(root, rootSize, buf);
     }
+    trimTruncatedTail(root);
     return;
 }
 
-void itemKindName(const item *theItem, char *kindName) {
+void itemKindName(const item *theItem, char *kindName, size_t kindNameSize) {
 
     // use lookup table for randomly generated items with more than one kind per category
     if (theItem->category & (ARMOR | CHARM | FOOD | POTION | RING | SCROLL | STAFF | WAND | WEAPON)) {
-        strcpy(kindName, tableForItemCategory(theItem->category)[theItem->kind].name);
+        snprintf(kindName, kindNameSize, "%s", tableForItemCategory(theItem->category)[theItem->kind].name);
     } else {
         switch (theItem->category) {
             case KEY:
-                strcpy(kindName, keyTable[theItem->kind].name); //keys are not randomly generated but have a lookup table
+                snprintf(kindName, kindNameSize, "%s", keyTable[theItem->kind].name); //keys are not randomly generated but have a lookup table
                 break;
             // these items have only one kind per category and no lookup table
             case GOLD:
-                strcpy(kindName, "金币 (gold pieces)");
+                snprintf(kindName, kindNameSize, "%s", "金币 (gold pieces)");
                 break;
             case AMULET:
-                strcpy(kindName, "耶诺德护符 (amulet of yendor)");
+                snprintf(kindName, kindNameSize, "%s", "耶诺德护符 (amulet of yendor)");
                 break;
             case GEM:
-                strcpy(kindName, "光石 (lumenstone)");
+                snprintf(kindName, kindNameSize, "%s", "光石 (lumenstone)");
                 break;
             default:
-                strcpy(kindName, "未知");
+                snprintf(kindName, kindNameSize, "%s", "未知");
                 break;
         }
     }
 }
 
-void itemRunicName(const item *theItem, char *runicName) {
-    char vorpalEnemyMonsterClass[15] ="";
+void itemRunicName(const item *theItem, char *runicName, size_t runicNameSize) {
+    char vorpalEnemyMonsterClass[32] =""; // longest class name is 20 bytes + space
 
     if (theItem->flags & ITEM_RUNIC) {
         if ((theItem->category == ARMOR && theItem->enchant2 == A_IMMUNITY)
         || (theItem->category == WEAPON && theItem->enchant2 == W_SLAYING)) {
-            sprintf(vorpalEnemyMonsterClass, "%s ", monsterClassCatalog[theItem->vorpalEnemy].name);
+            snprintf(vorpalEnemyMonsterClass, sizeof(vorpalEnemyMonsterClass), "%s ", monsterClassCatalog[theItem->vorpalEnemy].name);
         }
         if (theItem->category == WEAPON) {
-            sprintf(runicName, "%s%s", vorpalEnemyMonsterClass, weaponRunicNames[theItem->enchant2]);
+            snprintf(runicName, runicNameSize, "%s%s", vorpalEnemyMonsterClass, weaponRunicNames[theItem->enchant2]);
         } else if (theItem->category == ARMOR) {
-            sprintf(runicName, "%s%s", vorpalEnemyMonsterClass, armorRunicNames[theItem->enchant2]);
+            snprintf(runicName, runicNameSize, "%s%s", vorpalEnemyMonsterClass, armorRunicNames[theItem->enchant2]);
         }
     }
 }
@@ -1910,7 +1984,7 @@ void itemDetails(char *buf, const item *theItem) {
     carried = itemIsCarried(theItem);
 
     // Name
-    itemName(theItem, theName, true, true, NULL);
+    itemName(theItem, theName, sizeof(theName), true, true, NULL);
     buf[0] = '\0';
     encodeMessageColor(buf, 0, &itemMessageColor);
     upperCase(theName);
@@ -1924,7 +1998,7 @@ void itemDetails(char *buf, const item *theItem) {
 
     enchant = netEnchant(theItem);
 
-    itemName(theItem, theName, false, false, NULL);
+    itemName(theItem, theName, sizeof(theName), false, false, NULL);
 
     // introductory text
     if (tableForItemCategory(theItem->category)
@@ -2908,7 +2982,7 @@ char displayInventory(unsigned short categoryMask,
         }
 
         // Set the text for the button:
-        itemName(theItem, buf, true, true, (buttons[i].flags & B_HOVER_ENABLED) ? &white : &gray);
+        itemName(theItem, buf, sizeof(buf), true, true, (buttons[i].flags & B_HOVER_ENABLED) ? &white : &gray);
         upperCase(buf);
 
         if ((theItem->flags & ITEM_MAGIC_DETECTED)
@@ -3226,7 +3300,7 @@ void strengthCheck(const item *theItem, boolean noisy) {
         if (theItem->category & WEAPON && theItem->strengthRequired > rogue.strength - player.weaknessAmount) {
             strengthDeficiency = theItem->strengthRequired - max(0, rogue.strength - player.weaknessAmount);
             strcpy(buf1, "");
-            itemName(theItem, buf1, false, false, NULL);
+            itemName(theItem, buf1, sizeof(buf1), false, false, NULL);
             sprintf(buf2, "你勉强能举起%s；再有%i点力量就合适了。", buf1, strengthDeficiency);
             message(buf2, 0);
         }
@@ -3234,7 +3308,7 @@ void strengthCheck(const item *theItem, boolean noisy) {
         if (theItem->category & ARMOR && theItem->strengthRequired > rogue.strength - player.weaknessAmount) {
             strengthDeficiency = theItem->strengthRequired - max(0, rogue.strength - player.weaknessAmount);
             strcpy(buf1, "");
-            itemName(theItem, buf1, false, false, NULL);
+            itemName(theItem, buf1, sizeof(buf1), false, false, NULL);
             sprintf(buf2, "你在%s的重压下步履蹒跚；再有%i点力量就合适了。",
                     buf1, strengthDeficiency);
             message(buf2, 0);
@@ -5990,7 +6064,7 @@ void autoIdentify(item *theItem) {
         identifyItemKind(theItem);
         quantityBackup = theItem->quantity;
         theItem->quantity = 1;
-        itemName(theItem, newName, false, true, NULL);
+        itemName(theItem, newName, sizeof(newName), false, true, NULL);
         theItem->quantity = quantityBackup;
         sprintf(buf, "（它必须%s%s。)",
                 ((theItem->category & (POTION | SCROLL)) ? "曾经是" : "是"),
@@ -6002,9 +6076,9 @@ void autoIdentify(item *theItem) {
         && (theItem->flags & ITEM_RUNIC)
         && !(theItem->flags & ITEM_RUNIC_IDENTIFIED)) {
 
-        itemName(theItem, oldName, false, false, NULL);
+        itemName(theItem, oldName, sizeof(oldName), false, false, NULL);
         theItem->flags |= (ITEM_RUNIC_IDENTIFIED | ITEM_RUNIC_HINTED);
-        itemName(theItem, newName, true, true, NULL);
+        itemName(theItem, newName, sizeof(newName), true, true, NULL);
         sprintf(buf, "（你的%s必须是%s。)", oldName, newName);
         messageWithColor(buf, &itemMessageColor, 0);
     }
@@ -6026,7 +6100,7 @@ static boolean hitMonsterWithProjectileWeapon(creature *thrower, creature *monst
     }
     armorRunicString[0] = '\0';
 
-    itemName(theItem, theItemName, false, false, NULL);
+    itemName(theItem, theItemName, sizeof(theItemName), false, false, NULL);
     monsterName(targetName, monst, true);
 
     monst->status[STATUS_ENTRANCED] = 0;
@@ -6114,7 +6188,7 @@ static void throwItem(item *theItem, creature *thrower, pos targetLoc, short max
         && (pmapAt(originLoc)->flags & IN_FIELD_OF_VIEW)) {
 
         monsterName(buf2, thrower, true);
-        itemName(theItem, buf3, false, true, NULL);
+        itemName(theItem, buf3, sizeof(buf3), false, true, NULL);
         sprintf(buf, "%s掷出%s。", buf2, buf3);
         message(buf, 0);
     }
@@ -6318,7 +6392,7 @@ void throwCommand(item *theItem, boolean autoThrow) {
     //
     quantity = theItem->quantity;
     theItem->quantity = 1;
-    itemName(theItem, theName, false, false, NULL);
+    itemName(theItem, theName, sizeof(theName), false, false, NULL);
     theItem->quantity = quantity;
 
     command[1] = theItem->inventoryLetter;
@@ -6372,7 +6446,7 @@ void throwCommand(item *theItem, boolean autoThrow) {
     thrownItem->flags &= ~ITEM_EQUIPPED;        // item not equiped
     thrownItem->quantity = 1;                   // item thrown, so quantity == 1
 
-    itemName(thrownItem, theName, false, false, NULL); // update name of the thrown item
+    itemName(thrownItem, theName, sizeof(theName), false, false, NULL); // update name of the thrown item
 
     throwItem(thrownItem, &player, zapTarget, maxDistance);
 
@@ -6429,16 +6503,16 @@ void relabel(item *theItem) {
             oldItem = itemOfPackLetter(newLabel);
             if (oldItem) {
                 oldItem->inventoryLetter = theItem->inventoryLetter;
-                itemName(oldItem, theName, true, true, NULL);
+                itemName(oldItem, theName, sizeof(theName), true, true, NULL);
                 sprintf(buf, "已将 %s 重标为（%c）；", theName, oldItem->inventoryLetter);
                 messageWithColor(buf, &itemMessageColor, 0);
             }
             theItem->inventoryLetter = newLabel;
-            itemName(theItem, theName, true, true, NULL);
+            itemName(theItem, theName, sizeof(theName), true, true, NULL);
             sprintf(buf, "%s已将 %s 重标为（%c）。", oldItem ? "" : "", theName, newLabel);
             messageWithColor(buf, &itemMessageColor, 0);
         } else {
-            itemName(theItem, theName, true, true, NULL);
+            itemName(theItem, theName, sizeof(theName), true, true, NULL);
             sprintf(buf, "%s %s 已标为（%c）。",
                     theName,
                     theItem->quantity == 1 ? "" : "",
@@ -6561,13 +6635,13 @@ static boolean useStaffOrWand(item *theItem) {
     bolt theBolt;
 
     if (theItem->charges <= 0 && (theItem->flags & ITEM_IDENTIFIED)) {
-        itemName(theItem, buf2, false, false, NULL);
+        itemName(theItem, buf2, sizeof(buf2), false, false, NULL);
         sprintf(buf, "你的 %s 没有充能。", buf2);
         messageWithColor(buf, &itemMessageColor, 0);
         return false;
     }
     temporaryMessage("方向？（<hjklyubn>、鼠标或 <tab>；<return> 确认）", REFRESH_SIDEBAR);
-    itemName(theItem, buf2, false, false, NULL);
+    itemName(theItem, buf2, sizeof(buf2), false, false, NULL);
     sprintf(buf, "释放你的 %s：", buf2);
     printString(buf, mapToWindowX(0), 1, &itemMessageColor, &black, NULL);
 
@@ -6623,7 +6697,7 @@ static boolean useStaffOrWand(item *theItem) {
                 if (!tableForItemCategory(theItem->category)[theItem->kind].identified) {
                     sprintf(buf, "（你的 %s 一定是", buf2);
                     identifyItemKind(theItem);
-                    itemName(theItem, buf2, false, true, NULL);
+                    itemName(theItem, buf2, sizeof(buf2), false, true, NULL);
                     strcat(buf, buf2);
                     strcat(buf, "。)");
                     messageWithColor(buf, &itemMessageColor, 0);
@@ -6729,7 +6803,7 @@ static boolean useCharm(item *theItem) {
 
     if (theItem->charges > 0) {
         char buf[COLS * 3], buf2[COLS * 3];
-        itemName(theItem, buf2, false, false, NULL);
+        itemName(theItem, buf2, sizeof(buf2), false, false, NULL);
         sprintf(buf, "你的 %s 尚未充能完毕。", buf2);
         messageWithColor(buf, &itemMessageColor, 0);
         return false;
@@ -6845,7 +6919,7 @@ void apply(item *theItem) {
             }
             return;
         default:
-            itemName(theItem, buf2, false, true, NULL);
+            itemName(theItem, buf2, sizeof(buf2), false, true, NULL);
             sprintf(buf, "你无法使用 %s。", buf2);
             message(buf, 0);
             return;
@@ -7010,7 +7084,7 @@ boolean readScroll(item *theItem) {
                 }
                 if (theItem && !(theItem->flags & ITEM_CAN_BE_IDENTIFIED)) {
                     confirmMessages();
-                    itemName(theItem, buf2, true, true, NULL);
+                    itemName(theItem, buf2, sizeof(buf2), true, true, NULL);
                     sprintf(buf, "你早就知道 %s %s 了。", (theItem->quantity > 1 ? "它们是" : "它是"), buf2);
                     messageWithColor(buf, &itemMessageColor, 0);
                 }
@@ -7018,7 +7092,7 @@ boolean readScroll(item *theItem) {
             recordKeystroke(theItem->inventoryLetter, false, false);
             confirmMessages();
             identify(theItem);
-            itemName(theItem, buf, true, true, NULL);
+            itemName(theItem, buf, sizeof(buf), true, true, NULL);
             sprintf(buf2, "%s%s.", (theItem->quantity == 1 ? "这是" : "这些是"), buf);
             messageWithColor(buf2, &itemMessageColor, 0);
             break;
@@ -7102,7 +7176,7 @@ boolean readScroll(item *theItem) {
             if (theItem->flags & ITEM_EQUIPPED) {
                 equipItem(theItem, true, NULL);
             }
-            itemName(theItem, buf, false, false, NULL);
+            itemName(theItem, buf, sizeof(buf), false, false, NULL);
             sprintf(buf2, "你的 %s 在黑暗中短暂发光%s。", buf, (theItem->quantity == 1 ? "" : ""));
             messageWithColor(buf2, &itemMessageColor, 0);
             if (uncurse(theItem)) {
@@ -7118,7 +7192,7 @@ boolean readScroll(item *theItem) {
             if (rogue.armor) {
                 tempItem = rogue.armor;
                 tempItem->flags |= ITEM_PROTECTED;
-                itemName(tempItem, buf2, false, false, NULL);
+                itemName(tempItem, buf2, sizeof(buf2), false, false, NULL);
                 sprintf(buf, "一道金色护光笼罩了你的 %s。", buf2);
                 messageWithColor(buf, &itemMessageColor, 0);
                 if (uncurse(tempItem)) {
@@ -7134,7 +7208,7 @@ boolean readScroll(item *theItem) {
             if (rogue.weapon) {
                 tempItem = rogue.weapon;
                 tempItem->flags |= ITEM_PROTECTED;
-                itemName(tempItem, buf2, false, false, NULL);
+                itemName(tempItem, buf2, sizeof(buf2), false, false, NULL);
                 sprintf(buf, "一道金色护光笼罩了你的 %s。", buf2);
                 messageWithColor(buf, &itemMessageColor, 0);
                 if (uncurse(tempItem)) {
@@ -7523,7 +7597,7 @@ void unequip(item *theItem) {
     command[2] = '\0';
 
     if (!(theItem->flags & ITEM_EQUIPPED)) {
-        itemName(theItem, buf2, false, false, NULL);
+        itemName(theItem, buf2, sizeof(buf2), false, false, NULL);
         sprintf(buf, "你的 %s %s 尚未装备。",
                 buf2,
                 theItem->quantity == 1 ? "是" : "是");
@@ -7535,9 +7609,9 @@ void unequip(item *theItem) {
             return; // cursed
         }
         recordKeystrokeSequence(command);
-        itemName(theItem, buf2, true, true, NULL);
+        itemName(theItem, buf2, sizeof(buf2), true, true, NULL);
         if (strLenWithoutEscapes(buf2) > 52) {
-            itemName(theItem, buf2, false, true, NULL);
+            itemName(theItem, buf2, sizeof(buf2), false, true, NULL);
         }
         confirmMessages();
         sprintf(buf, "你不再 %s %s。", (theItem->category & WEAPON ? "手持" : "穿着"), buf2);
@@ -7570,7 +7644,7 @@ void drop(item *theItem) {
     command[2] = '\0';
 
     if ((theItem->flags & ITEM_EQUIPPED) && (theItem->flags & ITEM_CURSED)) {
-        itemName(theItem, buf2, false, false, NULL);
+        itemName(theItem, buf2, sizeof(buf2), false, false, NULL);
         sprintf(buf, "不行，你的 %s 似乎被诅咒了。", buf2);
         confirmMessages();
         messageWithColor(buf, &itemMessageColor, 0);
@@ -7581,7 +7655,7 @@ void drop(item *theItem) {
         }
         theItem = dropItem(theItem); // This is where it gets dropped.
         theItem->flags |= ITEM_PLAYER_AVOIDS; // Try not to pick up stuff you've already dropped.
-        itemName(theItem, buf2, true, true, NULL);
+        itemName(theItem, buf2, sizeof(buf2), true, true, NULL);
         sprintf(buf, "你丢下了 %s。", buf2);
         messageWithColor(buf, &itemMessageColor, 0);
         playerTurnEnded();
@@ -7775,11 +7849,11 @@ boolean equipItem(item *theItem, boolean force, item *unequipHint) {
     }
     theItem->flags |= ITEM_EQUIPPED;
 
-    itemName(theItem, buf2, true, true, NULL);
+    itemName(theItem, buf2, sizeof(buf2), true, true, NULL);
 
     if (!force) {
         if (previouslyEquippedItem) {
-            itemName(previouslyEquippedItem, buf3, false, false, NULL);
+            itemName(previouslyEquippedItem, buf3, sizeof(buf3), false, false, NULL);
             sprintf(buf1, "现在 %s %s，换下了你的 %s。", (theItem->category & WEAPON ? "手持" : "穿着"), buf2, buf3);
         } else {
             sprintf(buf1, "现在 %s %s。", (theItem->category & WEAPON ? "手持" : "穿着"), buf2);
@@ -7789,7 +7863,7 @@ boolean equipItem(item *theItem, boolean force, item *unequipHint) {
         messageWithColor(buf1, &itemMessageColor, false);
 
         if (theItem->flags & ITEM_CURSED) {
-            itemName(theItem, buf2, false, false, NULL);
+            itemName(theItem, buf2, sizeof(buf2), false, false, NULL);
             switch(theItem->category) {
                 case WEAPON:
                     sprintf(buf1, "你倒吸一口凉气，手不由自主地攥紧了 %s。", buf2);
@@ -7819,7 +7893,7 @@ boolean unequipItem(item *theItem, boolean force) {
         return false;
     }
     if ((theItem->flags & ITEM_CURSED) && !force) {
-        itemName(theItem, buf2, false, false, NULL);
+        itemName(theItem, buf2, sizeof(buf2), false, false, NULL);
         sprintf(buf, "不行，你的 %s 似乎%s被诅咒了。",
                 buf2,
                 theItem->quantity == 1 ? "" : "");

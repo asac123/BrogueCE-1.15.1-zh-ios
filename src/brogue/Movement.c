@@ -108,13 +108,13 @@ const char *tileText(short x, short y) {
     return tileCatalog[pmap[x][y].layers[highestPriorityLayer(x, y, false)]].description;
 }
 
-void describedItemBasedOnParameters(short theCategory, short theKind, short theQuantity, short theOriginDepth, char *buf) {
+void describedItemBasedOnParameters(short theCategory, short theKind, short theQuantity, short theOriginDepth, char *buf, size_t bufSize) {
     item *tempItem = initializeItem();
     tempItem->category = theCategory;
     tempItem->kind = theKind;
     tempItem->quantity = theQuantity;
     tempItem->originDepth = theOriginDepth;
-    itemName(tempItem, buf, false, true, NULL);
+    itemName(tempItem, buf, bufSize, false, true, NULL);
     free(tempItem);
     return;
 }
@@ -128,13 +128,22 @@ void describedItemBasedOnParameters(short theCategory, short theKind, short theQ
 /// @param buf The item description
 /// @param maxLength The maximum length of the description
 void describedItemName(const item *theItem, char *description, int maxLength) {
+    // maxLength bounds the description (callers guarantee room for at least
+    // maxLength bytes). Guard against a non-positive budget: nothing fits.
+    if (maxLength < 1) {
+        description[0] = '\0';
+        return;
+    }
     if (rogue.playbackOmniscience || (!player.status[STATUS_HALLUCINATING])) {
-        itemName(theItem, description, true, true, NULL);
-        if (strlen(description) > maxLength) {
-            itemName(theItem, description, false, true, NULL);
+        itemName(theItem, description, maxLength, true, true, NULL);
+        // itemName() caps the string at maxLength - 1 chars, so a result
+        // that exactly fills the budget was (or may have been) truncated:
+        // fall back to the terse form, as the old strlen check did.
+        if ((int)strlen(description) >= maxLength - 1) {
+            itemName(theItem, description, maxLength, false, true, NULL);
         }
     } else {
-        describeHallucinatedItem(description);
+        describeHallucinatedItem(description, maxLength);
     }
 }
 
@@ -247,10 +256,10 @@ void describeLocation(char *buf, short x, short y) {
         if (pmap[x][y].flags & DISCOVERED) { // memory
             if (pmap[x][y].rememberedItemCategory) {
                 if (player.status[STATUS_HALLUCINATING] && !rogue.playbackOmniscience) {
-                    describeHallucinatedItem(object);
+                    describeHallucinatedItem(object, sizeof(object));
                 } else {
                     describedItemBasedOnParameters(pmap[x][y].rememberedItemCategory, pmap[x][y].rememberedItemKind,
-                                                   pmap[x][y].rememberedItemQuantity, pmap[x][y].rememberedItemOriginDepth, object);
+                                                   pmap[x][y].rememberedItemQuantity, pmap[x][y].rememberedItemOriginDepth, object, sizeof(object));
                 }
             } else {
                 strcpy(object, tileCatalog[pmap[x][y].rememberedTerrain].description);
@@ -439,7 +448,7 @@ void useKeyAt(item *theItem, short x, short y) {
 
     if (disposable) {
         if (removeItemFromChain(theItem, packItems)) {
-            itemName(theItem, buf2, true, false, NULL);
+            itemName(theItem, buf2, sizeof(buf2), true, false, NULL);
             sprintf(buf, "你用%s%s%s。",
                     buf2,
                     preposition,
@@ -571,7 +580,7 @@ static boolean abortAttackAgainstAcidicTarget(creature *hitList[8]) {
                     || !monsterIsInClass(hitList[i], rogue.weapon->vorpalEnemy))) {
 
                 monsterName(monstName, hitList[i], true);
-                itemName(rogue.weapon, weaponName, false, false, NULL);
+                itemName(rogue.weapon, weaponName, sizeof(weaponName), false, false, NULL);
                 sprintf(buf, "攻击%s会损坏你的%s？", weaponName, monstName);
                 if (confirm(buf, false)) {
                     return false; // Fire when ready!
@@ -2268,7 +2277,7 @@ void updateFieldOfViewDisplay(boolean updateDancingTerrain, boolean refreshDispl
                     if (pmap[i][j].flags & HAS_ITEM) {
                         theItem = itemAtLoc((pos){ i, j });
                         if (theItem && (theItem->category & KEY)) {
-                            itemName(theItem, name, false, true, NULL);
+                            itemName(theItem, name, sizeof(name), false, true, NULL);
                             sprintf(buf, "你看到%s。", name);
                             messageWithColor(buf, &itemMessageColor, 0);
                         }

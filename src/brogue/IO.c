@@ -5002,13 +5002,13 @@ short printMonsterInfo(const creature *monst, short y, boolean dim, boolean high
     return y;
 }
 
-void describeHallucinatedItem(char *buf) {
+void describeHallucinatedItem(char *buf, size_t bufSize) {
     short kind, maxKinds;
     assureCosmeticRNG;
     enum itemCategory cat = getHallucinatedItemCategory();
     maxKinds = itemKindCount(cat, 0);
     kind = rand_range(0, maxKinds - 1);
-    describedItemBasedOnParameters((short)cat, kind, 1, 1, buf);
+    describedItemBasedOnParameters((short)cat, kind, 1, 1, buf, bufSize);
     restoreRNG;
 }
 
@@ -5059,9 +5059,9 @@ short printItemInfo(const item *theItem, short y, boolean dim, boolean highlight
         plotCharWithColor(itemChar, (windowpos){ 0, y }, &itemForeColor, &itemBackColor);
         printString(":                  ", 1, y, (dim ? &gray : &white), &black, 0);
         if (rogue.playbackOmniscience || !player.status[STATUS_HALLUCINATING]) {
-            itemName(theItem, name, true, true, (dim ? &gray : &white));
+            itemName(theItem, name, sizeof(name), true, true, (dim ? &gray : &white));
         } else {
-            describeHallucinatedItem(name);
+            describeHallucinatedItem(name, sizeof(name));
         }
         upperCase(name);
         lineCount = wrapText(NULL, name, 20-3);

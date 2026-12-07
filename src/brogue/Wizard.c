@@ -500,7 +500,7 @@ static void dialogCreateItem() {
     }
 
     theItem = addItemToPack(theItem);
-    itemName(theItem, theItemName, true, true, NULL);
+    itemName(theItem, theItemName, sizeof(theItemName), true, true, NULL);
 
     sprintf(message,"你现在拥有 %s（%c）。", theItemName, theItem->inventoryLetter);
     messageWithColor(message, &itemMessageColor, 0);

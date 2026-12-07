@@ -52,12 +52,12 @@ static void getMonsterDetailedName(creature *theMonster, char *theMonsterName) {
 
 static void printSeedCatalogItem(item *theItem, creature *theMonster, boolean isCsvFormat) {
     char inGameItemName[500] = "", carriedByMonsterName[100] = "", vaultNumber[36] = "", opensVaultNumber[36] = "";
-    char categoryName[20] = "", kindName[50] = "", enchantment[5] = "", runicName[30] = "", mutationName[100] = "";
+    char categoryName[20] = "", kindName[64] = "", enchantment[5] = "", runicName[64] = "", mutationName[100] = "";
 
     if (isCsvFormat) {     //for csv output we need the item name components: category, kind, enchantment, & runic
         strcpy(categoryName, itemCategoryNames[unflag(theItem->category)]);
-        itemKindName(theItem, kindName);
-        itemRunicName(theItem, runicName);
+        itemKindName(theItem, kindName, sizeof(kindName));
+        itemRunicName(theItem, runicName, sizeof(runicName));
         if (theItem->category & (ARMOR | CHARM | RING | STAFF | WAND | WEAPON)) {   //enchantable items
             if (theItem->category == WAND) {
                 sprintf(enchantment, "%i", theItem->charges);
@@ -66,7 +66,7 @@ static void printSeedCatalogItem(item *theItem, creature *theMonster, boolean is
             }
         }
     } else {
-        itemName(theItem, inGameItemName, true, true, NULL);   //for standard output, use the in-game item name as base
+        itemName(theItem, inGameItemName, sizeof(inGameItemName), true, true, NULL);   //for standard output, use the in-game item name as base
     }
 
     if (theMonster != NULL) {   //carried by monster
