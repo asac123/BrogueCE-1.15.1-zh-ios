@@ -18,7 +18,7 @@
 - `describedItemName()` 的超长回退逻辑保留（名字顶满可用长度时改用简短形式），
   并加了 `maxLength <= 0` 的保护。
 
-## v7.1 — 2026-12-01（未发 GitHub Release，只发给 Eric 测试）
+## v7.1 — 2026-12-01
 
 - 修 iPhone 触屏无反应：触摸改由 `SKViewPort`（hit-test view）直接接管，
   显式转给 view controller，不再依赖响应链（scene 会吞掉触摸）。
