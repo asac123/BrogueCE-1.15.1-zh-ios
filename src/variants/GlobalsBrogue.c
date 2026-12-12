@@ -99,8 +99,8 @@ const feat featTable_Brogue[] = {
     {"屠龙者 (Dragonslayer)",    "用近战攻击杀死一条龙。",                       false},
     {"圣骑士 (Paladin)",         "未攻击无防备或逃跑的生物而登顶。", true},
     {"不受诱惑 (Untempted)",       "未拾取金币而登顶。",                          true},
-    {"Mirror Image",    "Clone yourself.",                                          false},
-    {"Esoteric",        "Teach an allied kraken to fly.",                           false},
+    {"镜像分身 (Mirror Image)",    "克隆你自己。",                                          false},
+    {"秘传 (Esoteric)",        "教会一只盟友海怪飞行。",                           false},
 };
 
 // Number of lumenstones on each level past amulet
@@ -685,8 +685,8 @@ itemTable scrollTable_Brogue[] = {
     {"传送 (teleportation)",       itemTitles[2], "",  10, 500,    0, 0, {0,0,0}, false, false, 1,  false, "这种逃脱法术能立即将你送往本层一处随机位置。运气好可借此脱离险境；运气不好，读者可能落入更危险的地方。"},
     {"解除诅咒 (remove curse)",        itemTitles[3], "",  15, 150,    0, 0, {0,0,0}, false, false, 1,  false, "这种救赎法术能立即剥去读者武器、防具、戒指与携带物品上一切可能阻止穿戴者卸下的邪恶附魔。"},
     {"充能 (recharging)",          itemTitles[4], "",  12, 375,    0, 0, {0,0,0}, false, false, 1,  false, "羊皮纸中蕴藏的力量能立即为你所有的法杖与护符充能。"},
-    {"保护防具 (protect armor)",       itemTitles[5], "",  10, 400,    0, 0, {0,0,0}, false, false, 1,  false, "这种仪式护盾魔法能使你的防具永久免于酸蚀。"},
-    {"保护武器 (protect weapon)",      itemTitles[6], "",  10, 400,    0, 0, {0,0,0}, false, false, 1,  false, "这种仪式护盾魔法能使你的武器永久免于酸蚀。"},
+    {"保护防具 (protect armor)",       itemTitles[5], "",  10, 400,    0, 0, {0,0,0}, false, false, 1,  false, "这种仪式护盾魔法能使你装备的防具永久免于酸蚀，并解除其上的任何诅咒。"},
+    {"保护武器 (protect weapon)",      itemTitles[6], "",  10, 400,    0, 0, {0,0,0}, false, false, 1,  false, "这种仪式护盾魔法能使你装备的武器永久免于酸蚀，并解除其上的任何诅咒。"},
     {"庇护所 (sanctuary)",           itemTitles[7], "",  10, 500,    0, 0, {0,0,0}, false, false, 1,  false, "这种庇护仪式会在平地上释放时以强大的守护符文充满该区域。怪物不愿踏入受影响的区域。"},
     {"魔法地图 (magic mapping)",       itemTitles[8], "",  12, 500,    0, 0, {0,0,0}, false, false, 1,  false, "这种强大的侦察魔法会在你记忆中刻下一幅紫色调、晶莹清晰的影像，让你知晓本层的精确布局，揭示所有陷阱、密门与隐藏拉杆。"},
     {"否定 (negation)",            itemTitles[9], "",  8,  400,    0, 0, {0,0,0}, false, false, 1,  false, "这种强大的反魔法释放时，视野内所有生物（包括你自己）与地面上所有物品都会遭受冲击，被剥去魔法。纯由魔法驱动的生物会死去。药水、卷轴、其他生物持有之物与你背包里的物品不受影响。"},
@@ -991,7 +991,7 @@ strings, but they are equal (rogue.patchLevel is set to 0).
 
 // Dungeon version - the earliest version where each seed creates a dungeon identical
 // to that in the current version. Used in seed catalog output.
-#define BROGUE_DUNGEON_VERSION_STRING "CE 1.11"
+#define BROGUE_DUNGEON_VERSION_STRING "CE 1.16"
 
 // Version shown in ./brogue --version
 const char *brogueVersion = BROGUE_VERSION_STRING;
@@ -1058,7 +1058,7 @@ const gameConstants brogueGameConst = {
     .mainMenuTitleWidth = MENU_TITLE_WIDTH
 };
 
-void initializeGameVariantBrogue() {
+void initializeGameVariantBrogue(void) {
 
     // Game constants
     gameConst = &brogueGameConst;
