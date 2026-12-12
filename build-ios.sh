@@ -1,8 +1,8 @@
 #!/bin/bash
-# 本地构建 Brogue CE 1.15.1 中文版 (iOS)，产物为未签名 .ipa。
+# 本地构建 Brogue CE 1.16 中文版 (iOS)，产物为未签名 .ipa。
 # 用法：./build-ios.sh
 # 要求：macOS + Xcode 16.x（工程用 Swift 4.2 语言模式；Xcode 26 未确认支持）。
-# 产物：BrogueCE-1.15.1-zh-ios-unsigned.ipa（未签名，自签安装见 README-自签安装说明.txt）
+# 产物：BrogueCE-1.16-zh-ios-unsigned.ipa（未签名，自签安装见 README-自签安装说明.txt）
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -42,11 +42,11 @@ APP="build/DerivedData/Build/Products/Release-iphoneos/BrogueCE.app"
 test -d "$APP"
 test -f "$APP/NotoSansCJKsc-subset.otf"
 
-rm -rf Payload BrogueCE-1.15.1-zh-ios-unsigned.ipa
+rm -rf Payload BrogueCE-1.16-zh-ios-unsigned.ipa
 mkdir Payload
 cp -R "$APP" Payload/
 # macOS 自带 zip；-y 保留符号链接
-/usr/bin/zip -qr -y BrogueCE-1.15.1-zh-ios-unsigned.ipa Payload
+/usr/bin/zip -qr -y BrogueCE-1.16-zh-ios-unsigned.ipa Payload
 rm -rf Payload
-ls -lh BrogueCE-1.15.1-zh-ios-unsigned.ipa
-echo "构建完成：BrogueCE-1.15.1-zh-ios-unsigned.ipa（未签名）"
+ls -lh BrogueCE-1.16-zh-ios-unsigned.ipa
+echo "构建完成：BrogueCE-1.16-zh-ios-unsigned.ipa（未签名）"
