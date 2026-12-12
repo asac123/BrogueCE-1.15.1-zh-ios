@@ -70,3 +70,9 @@ xcodebuild -project ios/iBrogueCE_iPad.xcodeproj \
 ## 许可证
 
 AGPL-3.0（见 `LICENSE.txt`）。Brogue CE 本体与本中文版均以此许可证发布。
+
+## 赞赏
+
+如果这个中文版对你有帮助，欢迎赞赏支持维护：
+
+- EVM 钱包（ETH / USDT 等）：`0x207e3b7a462ecb8dffaed546e0e7795b8885d249`
