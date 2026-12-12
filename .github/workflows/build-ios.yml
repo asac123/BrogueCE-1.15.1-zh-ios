@@ -1,4 +1,4 @@
-# Brogue CE 1.15.1 中文版 (iOS) — 构建未签名 .ipa + 模拟器验证
+# Brogue CE 1.16 中文版 (iOS) — 构建未签名 .ipa + 模拟器验证
 #
 # 说明：
 # - 公开仓库的 GitHub Actions 免费 macOS runner 即可跑。
@@ -61,7 +61,7 @@ jobs:
       - name: Build (Release, unsigned)
         run: |
           xcodebuild -project ios/iBrogueCE_iPad.xcodeproj \
-            -scheme iBrogueCE_iPad \
+            -target iBrogueCE_iPad \
             -sdk iphoneos \
             -configuration Release \
             CODE_SIGNING_ALLOWED=NO \
@@ -80,18 +80,18 @@ jobs:
       - name: Package unsigned .ipa
         run: |
           APP="build/DerivedData/Build/Products/Release-iphoneos/BrogueCE.app"
-          rm -rf Payload BrogueCE-1.15.1-zh-ios-unsigned.ipa
+          rm -rf Payload BrogueCE-1.16-zh-ios-unsigned.ipa
           mkdir Payload
           cp -R "$APP" Payload/
-          /usr/bin/zip -qr -y BrogueCE-1.15.1-zh-ios-unsigned.ipa Payload
-          ls -lh BrogueCE-1.15.1-zh-ios-unsigned.ipa
-          unzip -l BrogueCE-1.15.1-zh-ios-unsigned.ipa | head -30
+          /usr/bin/zip -qr -y BrogueCE-1.16-zh-ios-unsigned.ipa Payload
+          ls -lh BrogueCE-1.16-zh-ios-unsigned.ipa
+          unzip -l BrogueCE-1.16-zh-ios-unsigned.ipa | head -30
 
       - name: Upload .ipa artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BrogueCE-1.15.1-zh-ios-unsigned
-          path: BrogueCE-1.15.1-zh-ios-unsigned.ipa
+          name: BrogueCE-1.16-zh-ios-unsigned
+          path: BrogueCE-1.16-zh-ios-unsigned.ipa
           if-no-files-found: error
 
   simulator:
@@ -113,7 +113,7 @@ jobs:
       - name: Download .ipa artifact
         uses: actions/download-artifact@v4
         with:
-          name: BrogueCE-1.15.1-zh-ios-unsigned
+          name: BrogueCE-1.16-zh-ios-unsigned
 
       - name: Boot iPhone 16 Pro simulator
         run: |
@@ -144,7 +144,7 @@ jobs:
       - name: Install, launch and screenshot
         run: |
           set -x
-          unzip -o BrogueCE-1.15.1-zh-ios-unsigned.ipa -d ipa-unpack
+          unzip -o BrogueCE-1.16-zh-ios-unsigned.ipa -d ipa-unpack
           APP="$(ls -d ipa-unpack/Payload/*.app)"
           xcrun simctl install "$UDID" "$APP"
           xcrun simctl launch "$UDID" com.broguece.ios-zh
