@@ -30,13 +30,13 @@
 
 #include <time.h>
 
-int rogueMain() {
+int rogueMain(void) {
     previousGameSeed = 0;
     mainBrogueJunction();
     return rogue.gameExitStatusCode;
 }
 
-void printBrogueVersion() {
+void printBrogueVersion(void) {
     printf("Brogue 版本：%s\n", brogueVersion);
     printf("支持变体（rapid_brogue）：%s\n", rapidBrogueVersion);
     printf("支持变体（bullet_brogue）：%s\n", bulletBrogueVersion);
@@ -115,7 +115,7 @@ boolean openFile(const char *path) {
 }
 
 #ifdef SCREEN_UPDATE_BENCHMARK
-static void screen_update_benchmark() {
+static void screen_update_benchmark(void) {
     short i, j, k;
     const color sparklesauce = {10, 0, 20,  60, 40, 100, 30, true};
     enum displayGlyph theChar;
@@ -154,7 +154,7 @@ static const char *getOrdinalSuffix(int number) {
     }
 }
 
-static void welcome() {
+static void welcome(void) {
     char buf[DCOLS*3], buf2[DCOLS*3];
     message("你好，冒险者，欢迎来到末日地牢！", 0);
     strcpy(buf, "取回");
@@ -170,7 +170,7 @@ static void welcome() {
     flavorMessage("地牢的大门在你身后砰然关闭。");
 }
 
-void initializeGameVariant() {
+void initializeGameVariant(void) {
 
     switch (gameVariant) {
         case VARIANT_RAPID_BROGUE:
@@ -452,7 +452,7 @@ void initializeRogue(uint64_t seed) {
         rogue.playbackOmniscience = 1;
     }
 
-    DEBUG {
+    if (WIZARD_MODE) {
         theItem = generateItem(RING, RING_CLAIRVOYANCE);
         theItem->enchant1 = max(DROWS, DCOLS);
         theItem->flags &= ~ITEM_CURSED;
@@ -539,7 +539,7 @@ void initializeRogue(uint64_t seed) {
 }
 
 // call this once per level to set all the dynamic colors as a function of depth
-static void updateColors() {
+static void updateColors(void) {
     short i;
 
     for (i=0; i<NUMBER_DYNAMIC_COLORS; i++) {
@@ -1010,12 +1010,12 @@ static void removeDeadMonstersFromList(creatureList *list) {
 
 // Removes dead monsters from `monsters`/`dormantMonsters`, and inserts them into `purgatory` if
 // the decedent is a player ally at the moment of death, for possible future resurrection.
-void removeDeadMonsters() {
+void removeDeadMonsters(void) {
     removeDeadMonstersFromList(monsters);
     removeDeadMonstersFromList(dormantMonsters);
 }
 
-void freeEverything() {
+void freeEverything(void) {
     short i;
 
 #ifdef AUDIT_RNG
@@ -1172,7 +1172,7 @@ void gameOver(char *killedBy, boolean useCustomPhrasing) {
         if (theItem->category & GEM) {
             numGems += theItem->quantity;
         }
-}
+    }
     rogue.gold += 500 * numGems;
     theEntry.score = rogue.gold;
 
@@ -1408,7 +1408,7 @@ void victory(boolean superVictory) {
     rogue.gameExitStatusCode = EXIT_STATUS_SUCCESS;
 }
 
-void enableEasyMode() {
+void enableEasyMode(void) {
     if (rogue.mode == GAME_MODE_EASY) {
         message("唉，获救的希望尽失。你为自己的处境流下滚烫的泪水。", 0);
         return;

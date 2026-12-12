@@ -50,6 +50,22 @@ void mutateMonster(creature *monst, short mutationIndex) {
     }
 }
 
+// Returns whether the given mutation can be applied to a monster of the given type. Mutations that set
+// their own dungeon feature would replace the monster's passive gas (e.g. the zombie's rot gas), so they
+// are not allowed on monsters that have one.
+boolean mutationAllowedForMonster(const creatureType *monsterType, short mutationIndex) {
+    const mutation *theMut = &(mutationCatalog[mutationIndex]);
+    if ((monsterType->flags & theMut->forbiddenFlags)
+        || (monsterType->abilityFlags & theMut->forbiddenAbilityFlags)) {
+        return false;
+    }
+    if (monsterType->DFChance > 0 && monsterType->DFType > 0 && theMut->DFType > 0
+        && dungeonFeatureCatalog[monsterType->DFType].layer == GAS) {
+        return false;
+    }
+    return true;
+}
+
 // Allocates space, generates a creature of the given type,
 // prepends it to the list of creatures, and returns a pointer to that creature. Note that the creature
 // is not given a map location here!
@@ -80,9 +96,7 @@ creature *generateMonster(short monsterID, boolean itemPossible, boolean mutatio
 
         if (rand_percent(mutationChance)) {
             mutationAttempt = rand_range(0, NUMBER_MUTATORS - 1);
-            if (!(monst->info.flags & mutationCatalog[mutationAttempt].forbiddenFlags)
-                && !(monst->info.abilityFlags & mutationCatalog[mutationAttempt].forbiddenAbilityFlags)) {
-
+            if (mutationAllowedForMonster(&monst->info, mutationAttempt)) {
                 mutateMonster(monst, mutationAttempt);
             }
         }
@@ -406,7 +420,7 @@ void initializeGender(creature *monst) {
 }
 
 /// @brief Sets the character used to represent the player in the game, based on the game mode
-void setPlayerDisplayChar() {
+void setPlayerDisplayChar(void) {
     if (rogue.mode == GAME_MODE_EASY) {
         player.info.displayChar = G_DEMON;
     } else {
@@ -908,9 +922,10 @@ void fadeInMonster(creature *monst) {
     enum displayGlyph displayChar;
     getCellAppearance(monst->loc, &displayChar, &fColor, &bColor);
     flashMonster(monst, &bColor, 100);
+    refreshDungeonCell(monst->loc);
 }
 
-creatureList createCreatureList() {
+creatureList createCreatureList(void) {
     creatureList list;
     list.head = NULL;
     return list;
@@ -1070,7 +1085,7 @@ static boolean summonMinions(creature *summoner) {
 }
 
 // Generates and places monsters for the level.
-void populateMonsters() {
+void populateMonsters(void) {
     if (!MONSTERS_ENABLED) {
         return;
     }
@@ -1091,7 +1106,7 @@ boolean getRandomMonsterSpawnLocation(short *x, short *y) {
     grid = allocGrid();
     fillGrid(grid, 0);
     calculateDistances(grid, player.loc.x, player.loc.y, T_DIVIDES_LEVEL, NULL, true, true);
-    getTerrainGrid(grid, 0, (T_PATHING_BLOCKER | T_HARMFUL_TERRAIN), (HAS_PLAYER | HAS_MONSTER | HAS_STAIRS | IN_FIELD_OF_VIEW));
+    getTerrainGrid(grid, 0, (T_PATHING_BLOCKER | T_HARMFUL_TERRAIN), (HAS_PLAYER | HAS_MONSTER | HAS_STAIRS | IN_FIELD_OF_VIEW | IS_IN_MACHINE));
     findReplaceGrid(grid, -30000, DCOLS/2-1, 0);
     findReplaceGrid(grid, 30000, 30000, 0);
     findReplaceGrid(grid, DCOLS/2, 30000-1, 1);
@@ -1114,7 +1129,7 @@ boolean getRandomMonsterSpawnLocation(short *x, short *y) {
     return true;
 }
 
-void spawnPeriodicHorde() {
+void spawnPeriodicHorde(void) {
     creature *monst;
     short x, y;
 
@@ -2343,7 +2358,7 @@ boolean monsterBlinkToPreferenceMap(creature *monst, short **preferenceMap, bool
         }
         monst->ticksUntilTurn = monst->attackSpeed * (monst->info.flags & MONST_CAST_SPELLS_SLOWLY ? 2 : 1);
         theBolt = boltCatalog[theBoltType];
-        zap(origin, bestTarget, &theBolt, false, false);
+        zap(origin, bestTarget, &theBolt, false);
         return true;
     }
     return false;
@@ -2748,7 +2763,7 @@ static void monsterCastSpell(creature *caster, creature *target, enum boltType b
     theBolt = boltCatalog[boltIndex];
     pos originLoc = caster->loc;
     pos targetLoc = target->loc;
-    zap(originLoc, targetLoc, &theBolt, false, false);
+    zap(originLoc, targetLoc, &theBolt, false);
 
     if (player.currentHP <= 0) {
         gameOver(monsterCatalog[caster->info.monsterID].monsterName, false);
@@ -3726,7 +3741,7 @@ boolean moveMonster(creature *monst, short dx, short dy) {
     newY = y + dy;
 
     if (!coordinatesAreInMap(newX, newY)) {
-        //DEBUG printf("\nProblem! Monster trying to move more than one space at a time.");
+        DEBUG printf("\nProblem! Monster trying to move outside the map.");
         return false;
     }
 
@@ -3834,7 +3849,11 @@ boolean moveMonster(creature *monst, short dx, short dy) {
                     monst->loc.y = newY;
                     pmapAt(monst->loc)->flags |= HAS_MONSTER;
 
-                    if (monsterAvoids(defender, (pos){x, y})) { // don't want a flying monster to swap a non-flying monster into lava!
+                    // Only redirect the defender when the vacated tile would kill it
+                    // (lava) or swallow it (chasm). Softer dislikes such as brimstone
+                    // or stairs must not teleport it across the room.
+                    if (monsterAvoids(defender, (pos){x, y})
+                        && cellHasTerrainFlag((pos){x, y}, T_LAVA_INSTA_DEATH | T_AUTO_DESCENT)) { // don't want a flying monster to swap a non-flying monster into lava!
                         defender->loc = getQualifyingPathLocNear((pos){ x, y }, true,
                                                  forbiddenFlagsForMonster(&(defender->info)), HAS_PLAYER,
                                                  forbiddenFlagsForMonster(&(defender->info)), (HAS_PLAYER | HAS_MONSTER | HAS_STAIRS), false);
@@ -4237,9 +4256,9 @@ static void getMonsterDominationText(char *buf, const creature *monst) {
         sprintf(newText, "\n     在%s当前血量下，支配魔杖必定成功。",
                 monstNamePossessive);
     } else {
-        sprintf(newText, "\n     在%s当前血量下，支配魔杖有 %i%% 的成功率。",
-                monstNamePossessive,
-                successChance);
+        sprintf(newText, "\n     支配魔杖有 %i%% 的成功率（在%s当前血量下）。",
+                successChance,
+                monstNamePossessive);
     }
     strcat(buf, newText);
 }
@@ -4599,7 +4618,7 @@ void monsterDetails(char buf[], const creature *monst) {
             i = strlen(buf);
             i = encodeMessageColor(buf, i, &badMessageColor);
 
-            sprintf(newText, "%s %s that hits for %i-%i damage, typically hits for %i%% of your current health, and at worst, could defeat you in %i hit%s.\n     ",
+            sprintf(newText, "%s%s，可造成 %i-%i 点伤害，通常相当于你当前血量的 %i%%，最糟可在 %i 击%s内击败你。\n     ",
                     capMonstName,
                     damageBolt->description,
                     boltDamageLow,

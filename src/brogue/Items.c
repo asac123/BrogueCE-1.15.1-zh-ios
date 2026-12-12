@@ -32,7 +32,7 @@
 #define MAGIC_POLARITY_NEUTRAL 0
 #define MAGIC_POLARITY_ANY 0
 
-item *initializeItem() {
+item *initializeItem(void) {
     short i;
     item *theItem;
 
@@ -422,7 +422,7 @@ short chooseKind(const itemTable *theTable, short numKinds) {
 // Places an item at (x,y) if provided or else a random location if they're 0. Inserts item into the floor list.
 item *placeItemAt(item *theItem, pos dest) {
     enum dungeonLayers layer;
-    char theItemName[DCOLS], buf[DCOLS];
+    char theItemName[DCOLS], buf[COLS * 2];
 
     // If no valid position is supplied by the caller, choose a random one instead.
     if (!isPosInMap(dest)) {
@@ -1018,7 +1018,7 @@ item *addItemToPack(item *theItem) {
     return theItem;
 }
 
-short numberOfItemsInPack() {
+short numberOfItemsInPack(void) {
     short theCount = 0;
     item *theItem;
     for(theItem = packItems->nextItem; theItem != NULL; theItem = theItem->nextItem) {
@@ -1027,7 +1027,7 @@ short numberOfItemsInPack() {
     return theCount;
 }
 
-char nextAvailableInventoryCharacter() {
+char nextAvailableInventoryCharacter(void) {
     boolean charTaken[26];
     short i;
     item *theItem;
@@ -1190,7 +1190,15 @@ static boolean swapItemEnchants(const short machineNumber) {
     return false;
 }
 
-void updateFloorItems() {
+void teleportFloorItem(item *theItem) {
+    pos loc = theItem->loc;
+    removeItemAt(loc);
+    pmapAt(loc)->flags &= ~(HAS_ITEM | ITEM_DETECTED);
+    placeItemAt(theItem, INVALID_POS); // Picks a random location to place the item
+    if (theItem != NULL) refreshDungeonCell(theItem->loc); // Draw at new location
+}
+
+void updateFloorItems(void) {
     short x, y;
     char buf[DCOLS*3], buf2[DCOLS*3];
     enum dungeonLayers layer;
@@ -1208,23 +1216,29 @@ void updateFloorItems() {
             if (playerCanSeeOrSense(x, y)) {
                 itemName(theItem, buf, sizeof(buf), false, false, NULL);
                 sprintf(buf2, "%s坠入视野之外%s！", buf, (theItem->quantity > 1 ? "" : ""));
+                if ((theItem->category == AMULET) || (theItem->category == GEM) 
+                    && rogue.depthLevel == gameConst->deepestLevel) {
+                    sprintf(buf2, "一股奇异的力量拒绝了你的战利品。");
+                }
                 messageWithColor(buf2, &itemMessageColor, 0);
             }
             if (playerCanSee(x, y)) {
                 discover(x, y);
             }
-            theItem->flags |= ITEM_PREPLACED;
 
             // Remove from item chain.
             removeItemFromChain(theItem, floorItems);
-
             pmap[x][y].flags &= ~(HAS_ITEM | ITEM_DETECTED);
 
-            if (theItem->category == POTION || rogue.depthLevel == gameConst->deepestLevel) {
+            if ((theItem->category == GEM || theItem->category == AMULET)
+                && rogue.depthLevel == gameConst->deepestLevel) {
+                teleportFloorItem(theItem);
+            } else if (theItem->category == POTION || rogue.depthLevel == gameConst->deepestLevel) {
                 // Potions don't survive the fall.
                 deleteItem(theItem);
             } else {
                 // Add to next level's chain.
+                theItem->flags |= ITEM_PREPLACED;
                 theItem->spawnTurnNumber = rogue.absoluteTurnNumber;
                 theItem->nextItem = levels[rogue.depthLevel-1 + 1].items;
                 levels[rogue.depthLevel-1 + 1].items = theItem;
@@ -1836,7 +1850,7 @@ void itemRunicName(const item *theItem, char *runicName, size_t runicNameSize) {
     }
 }
 
-static int enchantMagnitude() {
+static int enchantMagnitude(void) {
     return tableForItemCategory(SCROLL)[SCROLL_ENCHANTING].power;
 }
 
@@ -2148,6 +2162,11 @@ void itemDetails(char *buf, const item *theItem) {
                             whiteColorEscape,
                             (strengthModifier(theItem) > 0 ? "过剩" : "不足"));
                     strcat(buf, buf2);
+                }
+                // Is neither of the above two conditionals true? Add a space to compensate for the lack of a trailing space
+                // in the item's description from the itemTable and the lack of a leading space in the next piece of text.
+                if (!((theItem->enchant1 > 0 && (theItem->flags & ITEM_MAGIC_DETECTED)) || strengthModifier(theItem))) {
+                    strcat(buf, " ");
                 }
 
                 if (theItem->category & WEAPON) {
@@ -2546,6 +2565,8 @@ void itemDetails(char *buf, const item *theItem) {
                         new == 0 ? "" : "，以你当前的戒指计算，",
                         FP_DIV(staffChargeDuration(theItem), 10 * ringWisdomMultiplier(new * FP_FACTOR)));
                 strcat(buf, buf2);
+            } else {
+                strcat(buf, " ");
             }
 
             if (theItem->lastUsed[0] > 0 && theItem->lastUsed[1] > 0 && theItem->lastUsed[2] > 0) {
@@ -2833,10 +2854,11 @@ void itemDetails(char *buf, const item *theItem) {
                             charmRechargeDelay(theItem->kind, theItem->enchant1 + enchantMagnitude()));
                     break;
                 case CHARM_NEGATION:
+                    // +1 to match the radius used by negationBlast() in useCharm().
                     sprintf(buf2, "\n\n使用时，护符将释放一道反魔法波，范围至多%i格，清除你及视野内生物与掉落物品上的全部魔法效果。%i回合后可再次使用。（若护符经过附魔，范围可达%i格，%i回合后可再次使用。)",
-                            charmNegationRadius(enchant),
+                            charmNegationRadius(enchant) + 1,
                             charmRechargeDelay(theItem->kind, theItem->enchant1),
-                            charmNegationRadius(enchant + enchantMagnitude() * FP_FACTOR),
+                            charmNegationRadius(enchant + enchantMagnitude() * FP_FACTOR) + 1,
                             charmRechargeDelay(theItem->kind, theItem->enchant1 + enchantMagnitude()));
                     break;
                 default:
@@ -3255,7 +3277,7 @@ short numberOfMatchingPackItems(unsigned short categoryMask,
     return matchingItemCount;
 }
 
-void updateEncumbrance() {
+void updateEncumbrance(void) {
     short moveSpeed, attackSpeed;
 
     moveSpeed = player.info.movementSpeed;
@@ -3283,7 +3305,7 @@ float armorValueIfUnenchanted(const item *theItem) {
 }
 
 // Calculates the armor value to display to the player (estimated if the item is unidentified).
-float displayedArmorValue() {
+float displayedArmorValue(void) {
     if (!rogue.armor || (rogue.armor->flags & ITEM_IDENTIFIED)) {
         return ((float) player.info.defense) / 10;
     } else {
@@ -4156,7 +4178,7 @@ static void negationBlast(const char *emitterName, const short distance) {
     for (creatureIterator it = iterateCreatures(monsters); hasNextCreature(it);) {
         creature *monst = nextCreature(&it);
         if ((pmapAt(monst->loc)->flags & IN_FIELD_OF_VIEW)
-            && (player.loc.x - monst->loc.x) * (player.loc.x - monst->loc.x) + (player.loc.y - monst->loc.y) * (player.loc.y - monst->loc.y) <= distance * distance) {
+            && withinBlastRadius(player.loc, monst->loc, distance)) {
 
             if (canSeeMonster(monst)) {
                 flashMonster(monst, &pink, 100);
@@ -4166,7 +4188,7 @@ static void negationBlast(const char *emitterName, const short distance) {
     }
     for (theItem = floorItems; theItem != NULL; theItem = theItem->nextItem) {
         if ((pmapAt(theItem->loc)->flags & IN_FIELD_OF_VIEW)
-            && (player.loc.x - theItem->loc.x) * (player.loc.x - theItem->loc.x) + (player.loc.y - theItem->loc.y) * (player.loc.y - theItem->loc.y) <= distance * distance) {
+            && withinBlastRadius(player.loc, theItem->loc, distance)) {
 
             theItem->flags &= ~(ITEM_MAGIC_DETECTED | ITEM_CURSED);
             switch (theItem->category) {
@@ -4209,7 +4231,7 @@ static void discordBlast(const char *emitterName, const short distance) {
     for (creatureIterator it = iterateCreatures(monsters); hasNextCreature(it);) {
         creature *monst = nextCreature(&it);
         if ((pmapAt(monst->loc)->flags & IN_FIELD_OF_VIEW)
-            && (player.loc.x - monst->loc.x) * (player.loc.x - monst->loc.x) + (player.loc.y - monst->loc.y) * (player.loc.y - monst->loc.y) <= distance * distance) {
+            && withinBlastRadius(player.loc, monst->loc, distance)) {
 
             if (!(monst->info.flags & (MONST_INANIMATE | MONST_INVULNERABLE))) {
                 if (canSeeMonster(monst)) {
@@ -4228,7 +4250,7 @@ static void crystalize(short radius) {
 
     for (i=0; i<DCOLS; i++) {
         for (j=0; j < DROWS; j++) {
-            if ((player.loc.x - i) * (player.loc.x - i) + (player.loc.y - j) * (player.loc.y - j) <= radius * radius
+            if (withinBlastRadius(player.loc, (pos){ i, j }, radius)
                 && !(pmap[i][j].flags & IMPREGNABLE)) {
 
                 if (tileCatalog[pmap[i][j].layers[DUNGEON]].flags & (T_OBSTRUCTS_PASSABILITY | T_OBSTRUCTS_VISION)) {
@@ -4393,16 +4415,18 @@ void checkForMissingKeys(short x, short y) {
     }
 }
 
-static void beckonMonster(creature *monst, short x, short y) {
+static void beckonMonster(creature *monst, pos to, short numCoordinates, pos coordinates[]) {
     bolt theBolt = boltCatalog[BOLT_BLINKING];
 
-    if (monst->bookkeepingFlags & MB_CAPTIVE) {
+    pos from = monst->loc;
+    theBolt.magnitude = max(1, (distanceBetween(to, from) - 2) / 2);
+    zapBeckoning(from, to, &theBolt, false, numCoordinates, coordinates);
+
+    // Free a captive after it moves, so it drops its item where it lands.
+    if ((monst->bookkeepingFlags & MB_CAPTIVE) && !(monst->bookkeepingFlags & MB_IS_DYING)) {
         freeCaptive(monst);
     }
-    pos from = monst->loc;
-    pos to = (pos){ .x = x, .y = y };
-    theBolt.magnitude = max(1, (distanceBetween((pos){x, y}, monst->loc) - 2) / 2);
-    zap(from, to, &theBolt, false, true);
+
     if (monst->ticksUntilTurn < player.attackSpeed+1) {
         monst->ticksUntilTurn = player.attackSpeed+1;
     }
@@ -4433,9 +4457,12 @@ enum boltType boltForItem(const item *theItem) {
 // *autoID will be set to true. (AutoID can be null.)
 // If the effect causes the level's lighting or vision to change, *lightingChanged
 // will be set to true. (LightingChanged can be null.)
+// `numCoordinates` and `coordinates` should be the full list of coordinates for the bolt (only
+// needed for beckoning).
 static boolean updateBolt(bolt *theBolt, creature *caster, short x, short y,
                    boolean boltInView, boolean alreadyReflected,
-                   boolean *autoID, boolean *lightingChanged) {
+                   boolean *autoID, boolean *lightingChanged,
+                   short numCoordinates, pos coordinates[]) {
     char buf[COLS], monstName[COLS];
     creature *monst; // Creature being hit by the bolt, if any.
     creature *newMonst; // Utility variable for plenty
@@ -4538,10 +4565,10 @@ static boolean updateBolt(bolt *theBolt, creature *caster, short x, short y,
                 break;
             case BE_TELEPORT:
                 if (!(monst->info.flags & MONST_IMMOBILE)) {
-                    if (monst->bookkeepingFlags & MB_CAPTIVE) {
+                    teleport(monst, INVALID_POS, false);
+                    if ((monst->bookkeepingFlags & MB_CAPTIVE) && !(monst->bookkeepingFlags & MB_IS_DYING)) {
                         freeCaptive(monst);
                     }
-                    teleport(monst, INVALID_POS, false);
                 }
                 break;
             case BE_BECKONING:
@@ -4552,7 +4579,7 @@ static boolean updateBolt(bolt *theBolt, creature *caster, short x, short y,
                     if (canSeeMonster(monst) && autoID) {
                         *autoID = true;
                     }
-                    beckonMonster(monst, caster->loc.x, caster->loc.y);
+                    beckonMonster(monst, caster->loc, numCoordinates, coordinates);
                     if (canSeeMonster(monst) && autoID) {
                         *autoID = true;
                     }
@@ -4894,7 +4921,17 @@ static void detonateBolt(bolt *theBolt, creature *caster, short x, short y, bool
 }
 
 // returns whether the bolt effect should autoID any staff or wand it came from, if it came from a staff or wand
-boolean zap(pos originLoc, pos targetLoc, bolt *theBolt, boolean hideDetails, boolean reverseBoltDir) {
+// For the return bolt for beckoning, `reverseBoltDir` should be true, and `beckonCoordinatesLen`/
+// `beckonCoordinates` should specify the list of coordinates for the original beckoning bolt.
+//
+// Beckoning (from mirrored totems and the wand) is implemented as two bolts, one going from the
+// totem/player to the target, and another from the target back to the source, to blink them
+// adjacent. However, bolt paths can be asymmetric, and if the return bolt followed a different
+// path, it would be possible for the target not to be blinked all the way back to the source
+// because it hits an obstacle. This could result in instadeath, as well as unintuitive beckoning
+// behavior. To avoid this, for the second bolt, we reuse the path that was computed for the first
+// bolt (but reverse the list of coordinates) to make sure the path will be exactly the same.
+static boolean zapInner(pos originLoc, pos targetLoc, bolt *theBolt, boolean hideDetails, boolean reverseBoltDir, short beckonCoordinatesLen, pos beckonCoordinates[]) {
     pos listOfCoordinates[MAX_BOLT_LENGTH];
     short i, j, k, x, y, x2, y2, numCells, blinkDistance = 0, boltLength, initialBoltLength, lights[DCOLS][DROWS][3];
     creature *monst = NULL, *shootingMonst;
@@ -4923,28 +4960,17 @@ boolean zap(pos originLoc, pos targetLoc, bolt *theBolt, boolean hideDetails, bo
 
     initialBoltLength = boltLength = 5 * theBolt->magnitude;
     if (reverseBoltDir) {
-        // Beckoning (from mirrored totems and the wand) is implemented as two bolts, one going from
-        // the totem/player to the target, and another from the target back to the source, to blink
-        // them adjacent. However, bolt paths are asymmetric; the path from A to B isn't necessarily
-        // the same as the path from B to A. If the second bolt (the blink) follows a different
-        // path, it's possible for the target not to be blinked all the way back to the source
-        // because it hits an obstacle (usually a monster). This results in issue #497, as well as
-        // unintuitive behavior for the wand of beckoning. As a workaround, for the second bolt, we
-        // compute it as if it went from the source to the target, and then reverse the list of
-        // coordinates. This ensures that the two bolts will include exactly the same coordinates,
-        // so the target won't get stuck on any obstacles while being beckoned.
-        pos listOfCoordinatesTmp[MAX_BOLT_LENGTH];
-        short numCellsTmp = getLineCoordinates(listOfCoordinatesTmp, targetLoc, originLoc, (hideDetails ? &boltCatalog[BOLT_NONE] : theBolt));
         numCells = -1;
-        for (int i = 0; i < numCellsTmp; i++) {
-            if (listOfCoordinatesTmp[i].x == originLoc.x && listOfCoordinatesTmp[i].y == originLoc.y) {
+        for (int i = 0; i < beckonCoordinatesLen; i++) {
+            if (beckonCoordinates[i].x == originLoc.x && beckonCoordinates[i].y == originLoc.y) {
                 numCells = i+1;
                 break;
             }
         }
+
         brogueAssert(numCells > -1);
         for (int i = 0; i < numCells-1; i++) {
-            listOfCoordinates[i] = listOfCoordinatesTmp[numCells-2-i];
+            listOfCoordinates[i] = beckonCoordinates[numCells-2-i];
         }
         listOfCoordinates[numCells-1] = targetLoc;
     } else {
@@ -5033,7 +5059,7 @@ boolean zap(pos originLoc, pos targetLoc, bolt *theBolt, boolean hideDetails, bo
             continue;
         }
 
-        if (updateBolt(theBolt, shootingMonst, x, y, boltInView, alreadyReflected, &autoID, &lightingChanged)) {
+        if (updateBolt(theBolt, shootingMonst, x, y, boltInView, alreadyReflected, &autoID, &lightingChanged, numCells, listOfCoordinates)) {
             break;
         }
 
@@ -5255,6 +5281,15 @@ boolean zap(pos originLoc, pos targetLoc, bolt *theBolt, boolean hideDetails, bo
         }
     }
     return autoID;
+}
+
+// Wrapper around `zapInner` that omits parameters only needed for beckoning
+boolean zap(pos originLoc, pos targetLoc, bolt *theBolt, boolean hideDetails) {
+    return zapInner(originLoc, targetLoc, theBolt, hideDetails, false, -1, NULL);
+}
+
+boolean zapBeckoning(pos originLoc, pos targetLoc, bolt *theBolt, boolean hideDetails, short numCoordinates, pos coordinates[]) {
+    return zapInner(originLoc, targetLoc, theBolt, hideDetails, true, numCoordinates, coordinates);
 }
 
 /// @brief Checks if an item is known to be of the given magic polarity
@@ -5699,7 +5734,7 @@ boolean chooseTarget(pos *returnLoc,
     short oldRNG;
     boolean stopAtTarget = (targetMode == AUTOTARGET_MODE_THROW);
     color trajColor;
-    bolt theBolt;
+    bolt theBolt = boltCatalog[BOLT_NONE];
 
     // choose the bolt and color to use for highlighting the path to the target
     if (theItem && (targetMode == AUTOTARGET_MODE_USE_STAFF_OR_WAND)
@@ -5715,7 +5750,6 @@ boolean chooseTarget(pos *returnLoc,
         trajColor = red;
     } else {
         trajColor = white;
-        theBolt = boltCatalog[BOLT_NONE];
     }
 
     normColor(&trajColor, 100, 10);
@@ -6524,7 +6558,7 @@ void relabel(item *theItem) {
 
 // If the most recently equipped item caused another item to be unequiped, is
 // uncursed, and both haven't left the inventory since, swap them back.
-void swapLastEquipment() {
+void swapLastEquipment(void) {
     item *theItem;
     unsigned char command[10];
 
@@ -6691,8 +6725,7 @@ static boolean useStaffOrWand(item *theItem) {
 
             autoID = zap(originLoc, zapTarget,
                          &theBolt,
-                         !boltKnown,   // hide bolt details
-                         false);
+                         !boltKnown);   // hide bolt details
             if (autoID) {
                 if (!tableForItemCategory(theItem->category)[theItem->kind].identified) {
                     sprintf(buf, "（你的 %s 一定是", buf2);
@@ -6959,7 +6992,7 @@ static short lotteryDraw(short *frequencies, short itemCount) {
     return 0;
 }
 
-short chooseVorpalEnemy() {
+short chooseVorpalEnemy(void) {
     short i, frequencies[MONSTER_CLASS_COUNT];
     for (i = 0; i < MONSTER_CLASS_COUNT; i++) {
         if (monsterClassCatalog[i].maxDepth <= 0
@@ -7011,7 +7044,7 @@ void updateIdentifiableItem(item *theItem) {
     }
 }
 
-void updateIdentifiableItems() {
+void updateIdentifiableItems(void) {
     item *theItem;
     for (theItem = packItems->nextItem; theItem != NULL; theItem = theItem->nextItem) {
         updateIdentifiableItem(theItem);
@@ -7620,7 +7653,7 @@ void unequip(item *theItem) {
     playerTurnEnded();
 }
 
-static boolean canDrop() {
+static boolean canDrop(void) {
     if (cellHasTerrainFlag(player.loc, T_OBSTRUCTS_ITEMS)) {
         return false;
     }
@@ -7766,7 +7799,7 @@ item *dropItem(item *theItem) {
     }
 }
 
-void recalculateEquipmentBonuses() {
+void recalculateEquipmentBonuses(void) {
     fixpt enchant;
     item *theItem;
     if (rogue.weapon) {
@@ -7931,7 +7964,7 @@ boolean unequipItem(item *theItem, boolean force) {
     return true;
 }
 
-void updateRingBonuses() {
+void updateRingBonuses(void) {
     short i;
     item *rings[2] = {rogue.ringLeft, rogue.ringRight};
 
@@ -7982,7 +8015,7 @@ void updateRingBonuses() {
     }
 }
 
-void updatePlayerRegenerationDelay() {
+void updatePlayerRegenerationDelay(void) {
     short maxHP;
     long turnsForFull; // In thousandths of a turn.
     maxHP = player.info.maxHP;
@@ -8036,7 +8069,7 @@ static void resetItemTableEntry(itemTable *theEntry) {
     theEntry->callTitle[0] = '\0';
 }
 
-void shuffleFlavors() {
+void shuffleFlavors(void) {
     short i, j, randIndex, randNumber;
     char buf[COLS];
 
