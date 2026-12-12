@@ -48,20 +48,18 @@ static unsigned char outputBuffer[OUTPUT_BUFFER_SIZE];
 static int outputBufferPos = 0;
 static int refreshScreenOnly = 0;
 
-static void gameLoop();
-static void openLogfile();
-static void closeLogfile();
+static void gameLoop(void);
+static void openLogfile(void);
+static void closeLogfile(void);
 static void writeToLog(const char *msg);
-static void setupSockets();
+static void setupSockets(void);
 static int readFromSocket(unsigned char *buf, int size);
 static void writeToSocket(unsigned char *buf, int size);
-static void flushOutputBuffer();
+static void flushOutputBuffer(void);
 
-extern int snprintf(char *restrict, unsigned long, const char *restrict, ...);
-
-static void gameLoop() {
+static void gameLoop(void) {
     openLogfile();
-    writeToLog("日志文件已启动\n");
+    writeToLog("Logfile started\n");
 
     setupSockets();
 
@@ -72,15 +70,15 @@ static void gameLoop() {
     exit(statusCode);
 }
 
-static void openLogfile() {
+static void openLogfile(void) {
     logfile = fopen("brogue-web.txt", "a");
     if (logfile == NULL)
     {
-        fprintf(stderr, "日志文件未创建，errno = %d\n", errno);
+        fprintf(stderr, "Logfile not created, errno = %d\n", errno);
     }
 }
 
-static void closeLogfile() {
+static void closeLogfile(void) {
     fclose(logfile);
 }
 
@@ -89,7 +87,7 @@ static void writeToLog(const char *msg) {
     fflush(logfile);
 }
 
-static void setupSockets() {
+static void setupSockets(void) {
     struct sockaddr_un addr_read;
 
     // Open read socket (from external)
@@ -114,16 +112,16 @@ int readFromSocket(unsigned char *buf, int size) {
     return recvfrom(rfd, buf, size, 0, NULL, NULL);
 }
 
-static void flushOutputBuffer() {
+static void flushOutputBuffer(void) {
     char msg[80];
     int no_bytes_sent;
 
     no_bytes_sent = sendto(wfd, outputBuffer, outputBufferPos, 0, (struct sockaddr *)&addr_write, sizeof(struct sockaddr_un));
     if (no_bytes_sent == -1) {
-        snprintf(msg, 80, "错误：%s\n", strerror(errno));
+        snprintf(msg, 80, "Error: %s\n", strerror(errno));
         writeToLog(msg);
     } else if (no_bytes_sent != outputBufferPos) {
-        snprintf(msg, 80, "仅发送了 %d 字节 - %s\n", no_bytes_sent, strerror(errno));
+        snprintf(msg, 80, "Sent %d bytes only - %s\n", no_bytes_sent, strerror(errno));
         writeToLog(msg);
     }
 
@@ -179,7 +177,7 @@ static void web_plotChar(enum displayGlyph inputChar,
     writeToSocket(outputBuffer, OUTPUT_SIZE);
 }
 
-static void sendStatusUpdate() {
+static void sendStatusUpdate(void) {
     unsigned char statusOutputBuffer[OUTPUT_SIZE];
     unsigned long statusValues[STATUS_TYPES_NUMBER];
     int i, j;
@@ -215,7 +213,7 @@ static void sendStatusUpdate() {
 }
 
 // Pause by doing a blocking poll on the socket
-static boolean web_pauseForMilliseconds(short milliseconds, PauseBehavior _) {
+static boolean web_pauseForMilliseconds(short milliseconds, struct PauseBehavior pb) {
     fd_set input;
     struct timeval timeout;
 

@@ -16,7 +16,7 @@ boolean hasGraphics = false;
 enum graphicsModes graphicsMode = TEXT_GRAPHICS;
 boolean isCsvFormat = false;
 
-static void printCommandlineHelp() {
+static void printCommandlineHelp(void) {
     printf("%s",
     "--help         -h          打印此帮助信息并退出 \n--version      -V          打印版本信息并退出\n--scores                   输出分数并退出\n-n                         开始新游戏，跳过菜单\n-s seed                    使用指定的数字种子开始新游戏\n-o filename[.broguesave]   打开存档文件（扩展名可选）\n-v recording[.broguerec]   观看录像（扩展名可选）\n-vn recording[.broguerec]  以非交互方式观看录像（扩展名可选）\n"
 #ifdef BROGUE_WEB
