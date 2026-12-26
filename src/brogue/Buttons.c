@@ -179,9 +179,11 @@ void setButtonText(brogueButton *button, const char *textWithHotkey, const char 
         snprintf(textBuf2, BUTTON_TEXT_SIZE - sizeof(textColorEscape) - 1, textWithHotkey, hotkeyColorEscape, textColorEscape);
     } else {
         strncpy(textBuf2, textWithoutHotkey, BUTTON_TEXT_SIZE - 1);
+        textBuf2[BUTTON_TEXT_SIZE - 1] = '\0';
     }
     strcat(textBuf, textBuf2);
     strncpy(button->text, textBuf, BUTTON_TEXT_SIZE - 1);
+    button->text[BUTTON_TEXT_SIZE - 1] = '\0';
 }
 
 void drawButtonsInState(buttonState *state, screenDisplayBuffer *dbuf) {

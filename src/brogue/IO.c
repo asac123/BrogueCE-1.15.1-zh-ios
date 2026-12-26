@@ -3527,13 +3527,68 @@ void temporaryMessage(const char *msg, unsigned long flags) {
     restoreRNG;
 }
 
+// Drop a trailing partial UTF-8 character or partial COLOR_ESCAPE
+// sequence left behind by bounded truncation, so the display never
+// sees half a Chinese character or a dangling color escape.
+static void trimTruncatedMessageTail(char *s) {
+    size_t len = strlen(s);
+    size_t i = len, cont = 0;
+    unsigned char lead;
+    size_t need;
+
+    if (len == 0) {
+        return;
+    }
+    while (i > 0 && (((unsigned char) s[i - 1] & 0xC0) == 0x80)) {
+        i--;
+        cont++;
+    }
+    if (i == 0) {
+        s[0] = '\0';
+        return;
+    }
+    lead = (unsigned char) s[i - 1];
+    if ((lead & 0x80) == 0x00) {
+        need = 1;
+    } else if ((lead & 0xE0) == 0xC0) {
+        need = 2;
+    } else if ((lead & 0xF0) == 0xE0) {
+        need = 3;
+    } else if ((lead & 0xF8) == 0xF0) {
+        need = 4;
+    } else {
+        need = 1; // invalid lead byte: drop it below via cont check
+        cont = 1;
+    }
+    if (cont + 1 < need) {
+        s[i - 1] = '\0';
+        len = i - 1;
+    }
+    // Partial color escape: COLOR_ESCAPE plus 3 component bytes.
+    for (i = len; i > 0; i--) {
+        if ((unsigned char) s[i - 1] == COLOR_ESCAPE) {
+            if (len - (i - 1) < 4) {
+                s[i - 1] = '\0';
+            }
+            break;
+        }
+        if (len - i >= 3) {
+            break;
+        }
+    }
+}
+
 void messageWithColor(const char *msg, const color *theColor, unsigned long flags) {
     char buf[COLS*2] = "";
     short i;
 
     i=0;
     i = encodeMessageColor(buf, i, theColor);
-    strcpy(&(buf[i]), msg);
+    // Callers pass buffers up to COLS*3 (long bilingual item names with
+    // runic suffix and inscription can exceed COLS*2 bytes); bound the
+    // copy instead of writing past this stack buffer.
+    snprintf(&(buf[i]), sizeof(buf) - i, "%s", msg);
+    trimTruncatedMessageTail(buf);
     message(buf, flags);
 }
 
@@ -3611,7 +3666,10 @@ void message(const char *msg, unsigned long flags) {
     // archive entry for it instead.
     if (newMessage) {
         archiveEntry = &messageArchive[messageArchivePosition];
-        strcpy(archiveEntry->message, msg);
+        // msg can come from COLS*3 caller buffers; the archive entry
+        // holds COLS*2, so bound the copy (long names truncate).
+        snprintf(archiveEntry->message, sizeof(archiveEntry->message), "%s", msg);
+        trimTruncatedMessageTail(archiveEntry->message);
         archiveEntry->count = 1;
         archiveEntry->turn = rogue.playerTurnNumber;
         archiveEntry->flags = flags;

@@ -2285,7 +2285,7 @@ typedef struct creature {
     pos lastSeenPlayerAt;          // last location at which the monster hunted the player
 
     pos targetCorpseLoc;           // location of the corpse that the monster is approaching to gain its abilities
-    char targetCorpseName[30];          // name of the deceased monster that we're approaching to gain its abilities
+    char targetCorpseName[COLS];        // name of the deceased monster that we're approaching to gain its abilities (COLS, like monsterName: bilingual names reach 35 bytes, e.g. dar battlemage)
     unsigned long absorptionFlags;      // ability/behavior flags that the monster will gain when absorption is complete
     boolean absorbBehavior;             // above flag is behavior instead of ability (ignored if absorptionBolt is set)
     short absorptionBolt;               // bolt index that the monster will learn to cast when absorption is complete

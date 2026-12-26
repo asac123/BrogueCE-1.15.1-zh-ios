@@ -1429,7 +1429,7 @@ static boolean anyoneWantABite(const creature *decedent) {
         }
         if (firstAlly) {
             firstAlly->targetCorpseLoc = decedent->loc;
-            strcpy(firstAlly->targetCorpseName, decedent->info.monsterName);
+            snprintf(firstAlly->targetCorpseName, sizeof(firstAlly->targetCorpseName), "%s", decedent->info.monsterName);
             firstAlly->corpseAbsorptionCounter = 20; // 20 turns to get there and start eating before he loses interest
 
             // Choose a superpower.
